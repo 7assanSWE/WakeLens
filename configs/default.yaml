@@ -1,0 +1,57 @@
+# Single source of truth for paths, thresholds, and hyperparameters.
+# Relative paths are resolved against the project root (see drowsiness.config.resolve_path).
+# Values marked PLACEHOLDER are starting points to be confirmed or tuned in the phase noted.
+
+seed: 42
+
+paths:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  splits_dir: data/splits
+  models_dir: data/models
+  exported_dir: data/exported
+  reports_dir: reports
+
+datasets:
+  nthu_ddd:
+    root: data/raw/nthu-ddd
+    fps: 30 # PLACEHOLDER: confirm per video once the dataset is available (Phase 1)
+
+landmarks:
+  model_path: data/models/face_landmarker.task
+  min_detection_confidence: 0.5
+  min_presence_confidence: 0.5
+  min_tracking_confidence: 0.5
+
+features:
+  ear_closed_threshold: 0.2 # PLACEHOLDER: raw EAR below this = eye closed (Phase 2)
+  ear_norm_closed_threshold: 0.7 # PLACEHOLDER: EAR / baseline below this = closed (Phase 3)
+  mar_yawn_threshold: 0.6 # PLACEHOLDER: MAR above this = yawning (Phase 2)
+  max_gap_frames: 15 # hold last valid reading for gaps up to this many frames (Phase 2)
+
+calibration:
+  duration_s: 30
+  min_valid_fraction: 0.8 # PLACEHOLDER: fraction of frames with a detected face (Phase 3)
+  max_ear_iqr: 0.05 # PLACEHOLDER: EAR spread bound for a stable baseline (Phase 3)
+
+windowing:
+  window_s: 30 # PLACEHOLDER: swept in Phase 6
+  step_s: 5 # PLACEHOLDER: swept in Phase 6
+
+split:
+  ratios:
+    train: 0.7
+    val: 0.15
+    test: 0.15
+
+models:
+  # Hyperparameter grids, searched against the validation set only (Phase 6).
+  logistic_regression:
+    C: [0.01, 0.1, 1.0, 10.0]
+  random_forest:
+    n_estimators: [100, 300]
+    max_depth: [null, 5, 10]
+  xgboost:
+    n_estimators: [200]
+    max_depth: [3, 6]
+    learning_rate: [0.1]
