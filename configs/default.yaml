@@ -24,6 +24,7 @@ landmarks:
   min_detection_confidence: 0.5
   min_presence_confidence: 0.5
   min_tracking_confidence: 0.5
+  warn_failure_rate: 0.2 # log a warning when more than this fraction of frames has no face
 
 features:
   ear_closed_threshold: 0.2 # PLACEHOLDER: raw EAR below this = eye closed (Phase 2)
