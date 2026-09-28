@@ -1,0 +1,53 @@
+[project]
+name = "drowsiness-detector"
+version = "0.1.0"
+description = "Camera-based driver drowsiness detection: landmarks, features, calibration, models, and on-device alerting."
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "mediapipe==1.0.1",
+    "numpy==2.4.6",
+    "opencv-contrib-python==5.0.0.93",
+    "pandas==3.0.6",
+    "pyarrow==25.0.1",
+    "pyyaml==6.0.3",
+    "scikit-learn==1.9.1",
+    "xgboost==3.2.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/drowsiness"]
+
+[tool.black]
+line-length = 88
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+# E/W/F: pycodestyle + pyflakes, I: import order, UP: modern syntax, B: bugbear,
+# ANN: type hints on every signature, D: docstrings on public functions.
+select = ["E", "W", "F", "I", "UP", "B", "ANN", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "D"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[dependency-groups]
+dev = [
+    "black==26.5.1",
+    "pytest==9.1.1",
+    "ruff==0.16.9",
+]
