@@ -34,6 +34,28 @@ uv run black --check .
 uv run ruff check .
 ```
 
+Tests that need the face-landmark model are skipped until it is downloaded (see below).
+
+## Usage
+
+**1. Download the face-landmark model** (MediaPipe FaceLandmarker, ~4 MB, checksum-verified,
+saved to `data/models/`):
+
+```bash
+uv run python scripts/download_models.py
+```
+
+**2. Extract landmarks from a video** (Phase 1):
+
+```bash
+uv run python scripts/run_extract.py path/to/video.avi --dataset nthu_ddd --subject 001 --session night_sleepy
+```
+
+Writes `data/processed/<dataset>/<subject>/<session>.parquet` (one row per frame where a face was
+detected; frames without a face are dropped, not interpolated) and a `<session>.meta.json` with
+the detection-failure rate. `--session` defaults to the video's file name; `--fps` overrides a
+missing or wrong container frame rate; existing output is only replaced with `--overwrite`.
+
 ## Layout
 
 | Path | Contents |
