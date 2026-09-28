@@ -7,6 +7,7 @@ from drowsiness.landmarks.indices import LANDMARK_SUBSET
 from drowsiness.landmarks.table import (
     COLUMNS,
     frames_to_table,
+    landmark_table_path,
     read_landmark_table,
     table_to_frames,
     write_landmark_table,
@@ -85,3 +86,16 @@ def test_missing_columns_raise(tmp_path):
 def test_read_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         read_landmark_table(tmp_path / "nope.parquet")
+
+
+def test_landmark_table_path_layout(tmp_path):
+    config = {"paths": {"processed_dir": str(tmp_path)}}
+    path = landmark_table_path(config, "nthu_ddd", "001", "night_yawning")
+    assert path == tmp_path / "nthu_ddd" / "001" / "night_yawning.parquet"
+
+
+@pytest.mark.parametrize("bad", ["", ".", "..", "a/b", "a\\b"])
+def test_landmark_table_path_rejects_bad_names(tmp_path, bad):
+    config = {"paths": {"processed_dir": str(tmp_path)}}
+    with pytest.raises(ValueError, match="Invalid subject"):
+        landmark_table_path(config, "ds", bad, "s")

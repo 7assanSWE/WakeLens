@@ -12,10 +12,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
+from drowsiness.config import require, resolve_path
 from drowsiness.landmarks.extractor import FrameLandmarks
 from drowsiness.landmarks.indices import LANDMARK_SUBSET
 
@@ -91,6 +93,28 @@ def table_to_frames(table: pd.DataFrame) -> list[FrameLandmarks]:
             )
         )
     return frames
+
+
+def landmark_table_path(
+    config: dict[str, Any], dataset: str, subject: str, session: str
+) -> Path:
+    """Where a session's landmark table lives.
+
+    Returns:
+        ``<paths.processed_dir>/<dataset>/<subject>/<session>.parquet``.
+
+    Raises:
+        ValueError: If any name component is empty or contains a path separator.
+    """
+    for name, value in (
+        ("dataset", dataset),
+        ("subject", subject),
+        ("session", session),
+    ):
+        if not value or "/" in value or "\\" in value or value in (".", ".."):
+            raise ValueError(f"Invalid {name} name: {value!r}")
+    processed = resolve_path(require(config, "paths.processed_dir"))
+    return processed / dataset / subject / f"{session}.parquet"
 
 
 def write_landmark_table(table: pd.DataFrame, path: str | Path) -> Path:
