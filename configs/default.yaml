@@ -31,6 +31,7 @@ features:
   ear_norm_closed_threshold: 0.7 # PLACEHOLDER: EAR / baseline below this = closed (Phase 3)
   mar_yawn_threshold: 0.6 # PLACEHOLDER: MAR above this = yawning (Phase 2)
   max_gap_frames: 15 # hold last valid reading for gaps up to this many frames (Phase 2)
+  blink_max_s: 0.5 # PLACEHOLDER: closures longer than this are microsleeps, not blinks (Phase 2)
 
 calibration:
   duration_s: 30
