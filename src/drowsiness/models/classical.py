@@ -83,9 +83,7 @@ class XGBoostWindowClassifier(SklearnWindowClassifier):
         self.estimator.set_params(scale_pos_weight=(len(y) - positives) / positives)
 
 
-def logistic_regression(
-    *, C: float, seed: int
-) -> SklearnWindowClassifier:  # noqa: N803
+def logistic_regression(*, C: float, seed: int) -> SklearnWindowClassifier:
     """Median-impute, standardize, then L2 logistic regression (strength ``1/C``)."""
     pipeline = make_pipeline(
         SimpleImputer(strategy="median"),
