@@ -1,0 +1,35 @@
+# Scripted recording protocol, version 1 (see data/collection_protocol.md).
+# Segments run back to back; the recorder shows each prompt on screen and stores
+# where each segment starts and stops (in frames), so labels come straight from it.
+# label: 0 = alert, 1 = drowsy (acted). The first segment must be the calibration,
+# with label 0 and duration equal to calibration.duration_s in configs/default.yaml.
+name: basic_v1
+segments:
+  - name: calibration
+    label: 0
+    duration_s: 30
+    prompt: "CALIBRATION - look straight ahead, eyes open, relaxed. Keep still."
+  - name: alert_drive
+    label: 0
+    duration_s: 60
+    prompt: "ALERT - drive normally: look ahead, check mirrors, blink normally."
+  - name: slow_blinks
+    label: 1
+    duration_s: 30
+    prompt: "DROWSY - slow, heavy blinks, as if fighting sleep."
+  - name: eye_closures
+    label: 1
+    duration_s: 30
+    prompt: "DROWSY - let your eyes close for 2-3 s at a time, then reopen."
+  - name: yawning
+    label: 1
+    duration_s: 20
+    prompt: "DROWSY - yawn a few times, naturally."
+  - name: head_nods
+    label: 1
+    duration_s: 20
+    prompt: "DROWSY - let your head nod forward slowly, then recover."
+  - name: recovery
+    label: 0
+    duration_s: 30
+    prompt: "ALERT - wide awake again: look ahead, normal blinking."

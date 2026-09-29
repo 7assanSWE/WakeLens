@@ -15,6 +15,7 @@ EXPECTED_SUBPACKAGES = [
     "evaluation",
     "embedded",
     "deploy",
+    "collection",
 ]
 
 
