@@ -52,7 +52,7 @@ def run_train(monkeypatch):
     """The script with train_models replaced by a spy."""
     module = load_script()
     calls = []
-    monkeypatch.setattr(module, "train_models", lambda w, c: calls.append(w))
+    monkeypatch.setattr(module, "train_models", lambda w, c, **kw: calls.append(w))
     module.calls = calls
     return module
 
@@ -110,3 +110,57 @@ def test_missing_windows_table_raises(setup, run_train, tmp_path):
     (tmp_path / "processed" / "demo" / "windows.parquet").unlink()
     with pytest.raises(FileNotFoundError, match="run_windows"):
         run_train.main(setup["args"])
+
+
+def load_named_script(name: str):
+    path = PROJECT_ROOT / "scripts" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_end_to_end_on_synthetic_data(tmp_path):
+    """make_synthetic_dataset -> run_windows -> run_train, no spies."""
+    config = load_config()
+    for key in ("processed_dir", "raw_dir", "splits_dir", "reports_dir", "models_dir"):
+        config["paths"][key] = str(tmp_path / key)
+    config["windowing"].update(window_s=10, step_s=5)
+    config["models"]["logistic_regression"] = {"C": [0.1, 1.0]}
+    config["models"]["random_forest"] = {"n_estimators": [20], "max_depth": [4]}
+    config["models"]["xgboost"] = {
+        "n_estimators": [20],
+        "max_depth": [2],
+        "learning_rate": [0.1],
+    }
+    config["datasets"]["synthetic"] = {
+        "labels_path": str(tmp_path / "raw_dir/synthetic/labels.csv"),
+        "sessions_path": str(tmp_path / "raw_dir/synthetic/sessions.csv"),
+    }
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    common = ["--config", str(config_path)]
+
+    load_named_script("make_synthetic_dataset").main(
+        ["--subjects", "12", "--duration-s", "120", *common]
+    )
+    load_named_script("run_windows").main(["--dataset", "synthetic", *common])
+    load_script().main(["--dataset", "synthetic", *common])
+
+    comparison = pd.read_csv(tmp_path / "reports_dir/synthetic/baseline_comparison.csv")
+    assert comparison["model"].tolist() == [
+        "majority_class",
+        "ear_threshold",
+        "hand_rule",
+        "logistic_regression",
+        "random_forest",
+        "xgboost",
+    ]
+    for column in ("accuracy", "precision", "recall", "specificity", "f1"):
+        assert column in comparison.columns
+    for column in ("fpr", "fnr", "roc_auc", "pr_auc", "seed", "split_file"):
+        assert column in comparison.columns
+    assert (comparison["split_file"] == "synthetic_split.json").all()
+    assert (tmp_path / "splits_dir/synthetic_split.json").is_file()
+    assert (tmp_path / "reports_dir/synthetic/hparam_search.csv").is_file()
+    assert len(list((tmp_path / "models_dir/synthetic").glob("*.joblib"))) == 6

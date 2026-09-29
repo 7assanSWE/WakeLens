@@ -139,6 +139,7 @@ name = "drowsiness-detector"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "joblib" },
     { name = "mediapipe" },
     { name = "numpy" },
     { name = "opencv-contrib-python" },
@@ -158,6 +159,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "joblib", specifier = "==1.6.0" },
     { name = "mediapipe", specifier = "==1.0.1" },
     { name = "numpy", specifier = "==2.4.6" },
     { name = "opencv-contrib-python", specifier = "==5.0.0.93" },

@@ -6,7 +6,11 @@ Pipeline:
 3. **mandatory leakage gate**: ``assign_splits`` runs ``assert_no_leakage``
    and training is aborted with ``LeakageError`` if any subject could reach
    more than one split;
-4. train and evaluate (``train_models``; implemented in Phase 6).
+4. train every ladder rung on train, select hyperparameters and evaluate on
+   validation (the test split is not touched), then write
+   ``<reports_dir>/<dataset>/baseline_comparison.csv`` (one row per rung),
+   ``hparam_search.csv`` (every grid combination), and the fitted models to
+   ``<models_dir>/<dataset>/<model>.joblib``.
 
 Usage:
     python scripts/run_train.py --dataset NAME [--config PATH]
@@ -19,6 +23,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+import joblib
 import pandas as pd
 
 from drowsiness.config import load_config, require, resolve_path
@@ -28,6 +33,7 @@ from drowsiness.datasets.split import (
     load_or_create_split,
     split_path,
 )
+from drowsiness.models.ladder import train_ladder
 
 logger = logging.getLogger("run_train")
 
@@ -58,9 +64,42 @@ def log_split_summary(windows: pd.DataFrame) -> None:
         )
 
 
-def train_models(windows: pd.DataFrame, config: dict[str, Any]) -> None:
-    """Train every model rung and evaluate on validation (Phase 6)."""
-    logger.warning("Model training is not implemented yet (Phase 6); stopping.")
+def train_models(
+    windows: pd.DataFrame, config: dict[str, Any], *, dataset: str, split_file: Path
+) -> Path:
+    """Train the ladder, write the comparison reports and models.
+
+    Returns:
+        Path of the ``baseline_comparison.csv`` written.
+    """
+    result = train_ladder(windows, config)
+
+    reports = resolve_path(require(config, "paths.reports_dir")) / dataset
+    reports.mkdir(parents=True, exist_ok=True)
+    provenance = {"seed": require(config, "seed"), "split_file": split_file.name}
+    comparison = result.comparison.assign(**provenance)
+    comparison_path = reports / "baseline_comparison.csv"
+    comparison.to_csv(comparison_path, index=False)
+    result.trials.assign(**provenance).to_csv(
+        reports / "hparam_search.csv", index=False
+    )
+
+    models_dir = resolve_path(require(config, "paths.models_dir")) / dataset
+    models_dir.mkdir(parents=True, exist_ok=True)
+    for name, model in result.models.items():
+        joblib.dump(model, models_dir / f"{name}.joblib")
+
+    for row in comparison.itertuples():
+        logger.info(
+            "%-20s val ROC-AUC %.3f  F1 %.3f  recall %.3f  specificity %.3f",
+            row.model,
+            row.roc_auc,
+            row.f1,
+            row.recall,
+            row.specificity,
+        )
+    logger.info("Wrote %s and models to %s", comparison_path, models_dir)
+    return comparison_path
 
 
 def main(argv: list[str] | None = None) -> pd.DataFrame:
@@ -103,7 +142,7 @@ def main(argv: list[str] | None = None) -> pd.DataFrame:
     logger.info("Leakage check passed: every subject is in exactly one split")
     log_split_summary(windows)
 
-    train_models(windows, config)
+    train_models(windows, config, dataset=args.dataset, split_file=path)
     return windows
 
 
