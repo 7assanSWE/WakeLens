@@ -69,6 +69,28 @@ eye and mean), MAR, head pose (yaw/pitch/roll in degrees), `eye_state` (`open` /
 `no_face` and mark the session `low_confidence` in `<session>.features.meta.json`. Face-not-detected
 is never treated as eyes-closed.
 
+**4. Build the windowed training table** (Phases 3–4):
+
+```bash
+uv run python scripts/run_windows.py --dataset nthu_ddd
+```
+
+For each session: calibrate on the first `calibration.duration_s` seconds (median EAR/MAR; rejected
+calibrations skip the session and are listed in the report), normalize (`ear_norm = EAR / baseline`,
+`mar_delta = MAR − baseline`), then cut `windowing.window_s`-long windows every `windowing.step_s`
+seconds after the calibration period. Writes `data/processed/<dataset>/windows.parquet` (one row per
+window: IDs, condition tags, summary statistics, label, `usable` flag) and `windows.meta.json`.
+
+It needs two CSVs (paths from `datasets.<name>.labels_path` / `sessions_path`, or `--labels` /
+`--sessions`):
+
+| File | Columns | Meaning |
+| --- | --- | --- |
+| `labels.csv` | `subject_id, session_id, start_ms, end_ms, label` | Frames in `[start_ms, end_ms)` are drowsy (1) or alert (0); uncovered frames are unlabeled |
+| `sessions.csv` | `subject_id, session_id, <tag>...` | Per-session condition tags such as `lighting` or `glasses` |
+
+A window is labeled drowsy when at least `windowing.label_min_fraction` of its labeled frames are.
+
 ## Layout
 
 | Path | Contents |
