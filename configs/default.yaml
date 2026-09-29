@@ -42,6 +42,8 @@ calibration:
 windowing:
   window_s: 30 # PLACEHOLDER: swept in Phase 6
   step_s: 5 # PLACEHOLDER: swept in Phase 6
+  label_min_fraction: 0.5 # window is labeled drowsy when at least this fraction of labeled frames is drowsy
+  min_valid_fraction: 0.5 # PLACEHOLDER: windows with fewer measured frames are dropped from training (Phase 4)
 
 split:
   ratios:
