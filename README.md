@@ -91,6 +91,18 @@ It needs two CSVs (paths from `datasets.<name>.labels_path` / `sessions_path`, o
 
 A window is labeled drowsy when at least `windowing.label_min_fraction` of its labeled frames are.
 
+**5. Train** (Phase 5 split + leakage gate; model training arrives in Phase 6):
+
+```bash
+uv run python scripts/run_train.py --dataset nthu_ddd
+```
+
+On first run this assigns every subject to exactly one of train/val/test (seeded by `seed`,
+ratios from `split.ratios`) and freezes the assignment in `data/splits/<dataset>_split.json`, which
+is committed to git. Later runs only load it: a changed seed/ratios or unseen subjects raise
+instead of silently re-splitting (delete the file by hand to re-split, then retrain everything).
+Before any training, `assert_no_leakage` must pass or the run aborts.
+
 ## Layout
 
 | Path | Contents |
