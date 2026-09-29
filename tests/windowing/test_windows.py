@@ -10,6 +10,7 @@ from drowsiness.windowing.windows import (
     make_windows,
     window_count,
     window_stats,
+    windows_to_table,
 )
 
 NAN = np.nan
@@ -239,3 +240,44 @@ def test_unlabeled_windows():
     for w in (no_column, all_nan):
         assert w.label is None
         assert np.isnan(w.label_fraction)
+
+
+# --- windows_to_table ------------------------------------------------------
+
+
+def test_windows_to_table_has_one_row_per_window():
+    labels = np.r_[np.zeros(300), np.ones(300)]
+    stream = pd.concat(
+        [
+            session_stream(20, session="a", lighting="day", label=labels),
+            session_stream(10, session="b", lighting="night"),
+        ],
+        ignore_index=True,
+    )
+    windows = make_windows(
+        stream, 10, 10, condition_columns=["lighting"], **WINDOW_ARGS
+    )
+
+    table = windows_to_table(windows)
+
+    assert len(table) == 3
+    assert table["session_id"].tolist() == ["a", "a", "b"]
+    assert table["window_index"].tolist() == [0, 1, 0]
+    assert table["lighting"].tolist() == ["day", "day", "night"]
+    assert table["label"].tolist() == [0, 1, pd.NA]
+    assert str(table["label"].dtype) == "Int64"
+    assert table.loc[0, "perclos"] == windows[0].stats["perclos"]
+    assert set(STAT_NAMES) <= set(table.columns)
+
+
+def test_windows_to_table_empty():
+    table = windows_to_table([])
+    assert len(table) == 0
+    assert {"subject_id", "perclos", "label"} <= set(table.columns)
+
+
+def test_condition_name_clash_raises():
+    stream = session_stream(10, perclos="x")
+    windows = make_windows(stream, 10, 10, condition_columns=["perclos"], **WINDOW_ARGS)
+    with pytest.raises(ValueError, match="clash"):
+        windows_to_table(windows)

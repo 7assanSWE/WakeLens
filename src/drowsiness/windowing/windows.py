@@ -285,3 +285,52 @@ def make_windows(
                 )
             )
     return windows
+
+
+WINDOW_ID_COLUMNS: tuple[str, ...] = (
+    "subject_id",
+    "session_id",
+    "window_index",
+    "start_frame",
+    "stop_frame",
+    "start_ms",
+    "end_ms",
+)
+
+
+def windows_to_table(windows: Sequence[Window]) -> pd.DataFrame:
+    """Flatten windows into one row each: IDs, condition tags, stats, label.
+
+    Raw frame slices are not included; they can be rebuilt from the session's
+    feature table with ``start_frame``/``stop_frame``. ``label`` is a nullable
+    integer column (``<NA>`` for unlabeled windows).
+
+    Raises:
+        ValueError: If a condition tag name collides with another column.
+    """
+    rows = []
+    for w in windows:
+        clash = set(w.conditions) & (
+            set(WINDOW_ID_COLUMNS) | set(STAT_NAMES) | {"label", "label_fraction"}
+        )
+        if clash:
+            raise ValueError(f"Condition names clash with window columns: {clash}")
+        rows.append(
+            {
+                "subject_id": w.subject_id,
+                "session_id": w.session_id,
+                "window_index": w.window_index,
+                "start_frame": w.start_frame,
+                "stop_frame": w.stop_frame,
+                "start_ms": w.start_ms,
+                "end_ms": w.end_ms,
+                **w.conditions,
+                **w.stats,
+                "label": w.label,
+                "label_fraction": w.label_fraction,
+            }
+        )
+    columns = [*WINDOW_ID_COLUMNS, *STAT_NAMES, "label", "label_fraction"]
+    table = pd.DataFrame(rows) if rows else pd.DataFrame(columns=columns)
+    table["label"] = table["label"].astype("Int64")
+    return table
