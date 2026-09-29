@@ -56,6 +56,19 @@ detected; frames without a face are dropped, not interpolated) and a `<session>.
 the detection-failure rate. `--session` defaults to the video's file name; `--fps` overrides a
 missing or wrong container frame rate; existing output is only replaced with `--overwrite`.
 
+**3. Compute per-frame features** (Phase 2):
+
+```bash
+uv run python scripts/run_features.py data/processed/nthu_ddd/001/night_sleepy.parquet
+```
+
+Writes `<session>.features.parquet` next to the input: one row per decoded frame with EAR (per
+eye and mean), MAR, head pose (yaw/pitch/roll in degrees), `eye_state` (`open` / `closed` /
+`no_face`), and the running `closure_duration_s`. Missing-landmark policy: gaps of at most
+`features.max_gap_frames` hold the last valid reading (`held=True`); longer gaps stay `NaN` →
+`no_face` and mark the session `low_confidence` in `<session>.features.meta.json`. Face-not-detected
+is never treated as eyes-closed.
+
 ## Layout
 
 | Path | Contents |
