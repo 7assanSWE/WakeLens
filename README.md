@@ -133,6 +133,22 @@ which lists the subjects in each condition, those shared by both, and the drowsy
 warnings when a day/night difference could be a subject-mix or base-rate effect instead of a
 lighting effect.
 
+**Recording your own data** (Phase 9) — follow [data/collection_protocol.md](data/collection_protocol.md)
+(consent, setup, conditions, what to tell the subject):
+
+```bash
+uv run python scripts/record_session.py --subject S01 --session day_1 --condition lighting=day --kss-start 3
+uv run python scripts/label_session.py from-protocol data/raw/own/S01/day_1.session.json
+uv run python scripts/run_extract.py data/raw/own/S01/day_1.avi --dataset own --subject S01
+```
+
+The recorder measures the camera's real frame rate, walks the subject through the timed protocol
+in `configs/protocols/basic_v1.yaml` with on-screen prompts, and runs the Phase 3 calibration live
+during the first segment, restarting it (discarding that attempt) if it is rejected. It writes
+`data/raw/own/<subject>/<session>.avi` plus `.frames.csv` and `.session.json` (conditions, KSS
+sleepiness ratings, calibration attempts, segment frames). `label_session.py` turns the protocol
+timing (or a manual review: `manual` mode) into `data/raw/own/labels.csv` and `sessions.csv`.
+
 **Pipeline smoke test without video** — a seeded synthetic dataset (not real data; its metrics
 mean nothing about real-world accuracy, and its split/reports are gitignored):
 
