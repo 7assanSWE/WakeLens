@@ -27,6 +27,10 @@ data/models/*
 data/exported/*
 !data/*/.gitkeep
 
+# Synthetic-dataset outputs are pipeline smoke tests, not results: never commit them.
+data/splits/synthetic_split.json
+reports/synthetic/
+
 # Editors / OS
 .vscode/
 .idea/
