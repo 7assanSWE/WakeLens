@@ -18,6 +18,9 @@ datasets:
     labels_path: data/raw/nthu-ddd/labels.csv # labels.csv format: see drowsiness.windowing.labels
     sessions_path: data/raw/nthu-ddd/sessions.csv
     fps: 30 # PLACEHOLDER: confirm per video once the dataset is available (Phase 1)
+  synthetic: # scripts/make_synthetic_dataset.py - pipeline testing only, not real data
+    labels_path: data/raw/synthetic/labels.csv
+    sessions_path: data/raw/synthetic/sessions.csv
 
 landmarks:
   model_path: data/models/face_landmarker.task
