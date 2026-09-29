@@ -1,8 +1,14 @@
+from dataclasses import replace
+
 import pandas as pd
 import pytest
 
 from drowsiness.datasets.split import (
     SPLITS,
+    LeakageError,
+    SplitAssignment,
+    assert_no_leakage,
+    assign_splits,
     split_sizes,
     subject_independent_split,
 )
@@ -98,3 +104,73 @@ def test_subjects_rejects_unknown_split():
     with pytest.raises(KeyError):
         assignment.subjects("holdout")
     assert assignment.all_subjects() == {"a", "b", "c"}
+
+
+# --- leakage guard (Phase 5 DoD b) -----------------------------------------
+
+
+def corrupted(assignment: SplitAssignment, subject: str, extra_split: str):
+    splits = dict(assignment.splits)
+    splits[extra_split] = (*splits[extra_split], subject)
+    return replace(assignment, splits=splits)
+
+
+def test_clean_assignment_passes():
+    table = windowed_table(20)
+    assignment = subject_independent_split(table["subject_id"], RATIOS, seed=42)
+    assert_no_leakage(table, assignment)  # does not raise
+
+
+def test_subject_in_two_splits_raises():
+    table = windowed_table(20)
+    assignment = subject_independent_split(table["subject_id"], RATIOS, seed=42)
+    victim = assignment.subjects("train")[0]
+    bad = corrupted(assignment, victim, "test")
+
+    with pytest.raises(LeakageError, match=f"{victim}.*'train', 'test'"):
+        assert_no_leakage(table, bad)
+
+
+def test_unassigned_subject_raises():
+    table = windowed_table(20)
+    assignment = subject_independent_split(table["subject_id"], RATIOS, seed=42)
+    extra = pd.concat([table, windowed_table(21).tail(5)], ignore_index=True)  # s20
+    with pytest.raises(LeakageError, match=r"no assigned split: \['s20'\]"):
+        assert_no_leakage(extra, assignment)
+
+
+def test_split_column_disagreeing_with_assignment_raises():
+    table = windowed_table(20)
+    assignment = subject_independent_split(table["subject_id"], RATIOS, seed=42)
+    labeled = assign_splits(table, assignment)
+    victim = assignment.subjects("val")[0]
+
+    one_window_moved = labeled.copy()
+    idx = one_window_moved.index[one_window_moved["subject_id"] == victim][0]
+    one_window_moved.loc[idx, "split"] = "train"
+    with pytest.raises(LeakageError, match=f"subject {victim} has windows in"):
+        assert_no_leakage(one_window_moved, assignment)
+
+    all_moved = labeled.copy()
+    all_moved.loc[all_moved["subject_id"] == victim, "split"] = "train"
+    with pytest.raises(LeakageError, match=r"marked 'train' but assigned to \['val'\]"):
+        assert_no_leakage(all_moved, assignment)
+
+
+def test_assign_splits_adds_consistent_split_column():
+    table = windowed_table(20)
+    assignment = subject_independent_split(table["subject_id"], RATIOS, seed=42)
+    out = assign_splits(table, assignment)
+
+    assert "split" not in table.columns
+    assert out.groupby("subject_id")["split"].nunique().max() == 1
+    assert out["split"].value_counts().to_dict() == {"train": 70, "val": 15, "test": 15}
+
+
+def test_assign_splits_refuses_corrupted_assignment():
+    table = windowed_table(20)
+    assignment = subject_independent_split(table["subject_id"], RATIOS, seed=42)
+    with pytest.raises(LeakageError):
+        assign_splits(
+            table, corrupted(assignment, assignment.subjects("val")[0], "train")
+        )

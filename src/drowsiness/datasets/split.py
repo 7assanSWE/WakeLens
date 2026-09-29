@@ -13,8 +13,13 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 
 SPLITS: tuple[str, ...] = ("train", "val", "test")
+
+
+class LeakageError(RuntimeError):
+    """Raised when a subject's data could reach more than one split."""
 
 
 @dataclass(frozen=True)
@@ -125,3 +130,73 @@ def subject_independent_split(
         ratios=_validate_ratios(ratios),
         splits=splits,
     )
+
+
+def subject_to_splits(assignment: SplitAssignment) -> dict[str, list[str]]:
+    """Map each subject to every split it is listed in (normally exactly one)."""
+    mapping: dict[str, list[str]] = {}
+    for split in SPLITS:
+        for subject in assignment.subjects(split):
+            mapping.setdefault(subject, []).append(split)
+    return mapping
+
+
+def assert_no_leakage(
+    windows_df: pd.DataFrame, split_assignment: SplitAssignment
+) -> None:
+    """Hard check that no subject's windows can reach more than one split.
+
+    Call before any training or evaluation. Checks that:
+
+    1. no subject is listed in more than one split of the assignment;
+    2. every subject in ``windows_df`` is assigned to a split;
+    3. if ``windows_df`` has a ``split`` column, every window's split matches
+       its subject's assigned split (so no subject spans splits).
+
+    Raises:
+        LeakageError: Describing every violation found.
+    """
+    problems = []
+    mapping = subject_to_splits(split_assignment)
+
+    multi = {s: splits for s, splits in mapping.items() if len(splits) > 1}
+    if multi:
+        problems.append(f"subjects in more than one split: {multi}")
+
+    subjects = set(windows_df["subject_id"].astype(str))
+    unassigned = sorted(subjects - set(mapping))
+    if unassigned:
+        problems.append(f"subjects with no assigned split: {unassigned}")
+
+    if "split" in windows_df.columns:
+        per_subject = windows_df.groupby(windows_df["subject_id"].astype(str))[
+            "split"
+        ].unique()
+        for subject, splits in per_subject.items():
+            if len(splits) > 1:
+                problems.append(f"subject {subject} has windows in {sorted(splits)}")
+            elif subject in mapping and splits[0] not in mapping[subject]:
+                problems.append(
+                    f"subject {subject} windows marked {splits[0]!r} "
+                    f"but assigned to {mapping[subject]}"
+                )
+
+    if problems:
+        raise LeakageError("Subject leakage detected: " + "; ".join(problems))
+
+
+def assign_splits(
+    windows_df: pd.DataFrame, split_assignment: SplitAssignment
+) -> pd.DataFrame:
+    """Return a copy of ``windows_df`` with a ``split`` column from the assignment.
+
+    Raises:
+        LeakageError: If the assignment or the result fails
+            :func:`assert_no_leakage`.
+    """
+    assert_no_leakage(windows_df, split_assignment)
+    mapping = subject_to_splits(split_assignment)
+    out = windows_df.copy()
+    out["split"] = out["subject_id"].astype(str).map(lambda s: mapping[s][0])
+    assert_no_leakage(out, split_assignment)
+    return out
