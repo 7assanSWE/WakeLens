@@ -4,7 +4,9 @@ At the start of a session the driver looks ahead with eyes open for
 ``calibration.duration_s`` seconds. The median EAR and MAR over that window
 become the driver's baseline, and later features are expressed relative to
 it (``EAR_norm = EAR / baseline``), which removes much of the between-person
-variation in eye shape.
+variation in eye shape. MAR is expressed as a difference instead
+(``MAR_delta = MAR - baseline``): a closed mouth has MAR near 0, so a ratio
+would turn landmark noise into huge values.
 
 A calibration can be rejected; callers must check ``is_acceptable`` and
 re-prompt (live) or skip/flag the session (offline). Normalizing against a
@@ -13,15 +15,17 @@ rejected calibration raises.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
+import pandas as pd
 
 # Rejection reasons (stable strings, recorded in reports/meta files).
 NO_VALID_FRAMES = "no_valid_frames"
 TOO_FEW_VALID_FRAMES = "too_few_valid_frames"
 EAR_SPREAD_TOO_WIDE = "ear_spread_too_wide"
 EAR_BASELINE_TOO_LOW = "ear_baseline_too_low"
+WINDOW_TOO_SHORT = "calibration_window_too_short"
 
 
 class CalibrationError(ValueError):
@@ -152,3 +156,87 @@ def compute_baseline(
         total_frames=ear.size,
         rejection_reasons=tuple(reasons),
     )
+
+
+def normalize(value: float | np.ndarray, baseline: float | None) -> float | np.ndarray:
+    """Ratio-normalize a value against a baseline: ``value / baseline``.
+
+    ``NaN`` values (no measurement) stay ``NaN``.
+
+    Args:
+        value: A scalar or array, e.g. EAR.
+        baseline: The driver's baseline, e.g. ``CalibrationResult.ear_baseline``.
+
+    Raises:
+        CalibrationError: If the baseline is missing, non-finite, or not positive.
+    """
+    if baseline is None or not np.isfinite(baseline) or baseline <= 0:
+        raise CalibrationError(f"Cannot normalize against baseline {baseline!r}")
+    if np.ndim(value) == 0:
+        return float(value) / baseline
+    return np.asarray(value, dtype=np.float64) / baseline
+
+
+def calibrate_stream(
+    stream: pd.DataFrame,
+    *,
+    duration_s: float,
+    min_valid_fraction: float,
+    max_ear_iqr: float,
+    min_ear_baseline: float,
+) -> CalibrationResult:
+    """Calibrate on the first ``duration_s`` seconds of a per-frame feature stream.
+
+    Only frames with ``face_detected`` count as measurements; values filled
+    by the gap policy are ignored. If the stream ends before ``duration_s``,
+    the calibration is also rejected with ``calibration_window_too_short``.
+
+    Args:
+        stream: Phase 2 per-frame stream (``timestamp_ms``, ``face_detected``,
+            ``ear``, ``mar``).
+        duration_s: Calibration window length.
+        min_valid_fraction: See :func:`compute_baseline`.
+        max_ear_iqr: See :func:`compute_baseline`.
+        min_ear_baseline: See :func:`compute_baseline`.
+
+    Raises:
+        ValueError: If the stream is empty.
+    """
+    if stream.empty:
+        raise ValueError("Cannot calibrate on an empty stream")
+    end_ms = duration_s * 1000.0
+    t = stream["timestamp_ms"].to_numpy()
+    window = stream[t < end_ms]
+    detected = window["face_detected"].to_numpy(dtype=bool)
+    result = compute_baseline(
+        np.where(detected, window["ear"].to_numpy(dtype=np.float64), np.nan),
+        np.where(detected, window["mar"].to_numpy(dtype=np.float64), np.nan),
+        min_valid_fraction=min_valid_fraction,
+        max_ear_iqr=max_ear_iqr,
+        min_ear_baseline=min_ear_baseline,
+    )
+    if t.max() < end_ms:  # the stream ran out before the window did
+        result = replace(
+            result, rejection_reasons=(*result.rejection_reasons, WINDOW_TOO_SHORT)
+        )
+    return result
+
+
+def normalize_stream(stream: pd.DataFrame, result: CalibrationResult) -> pd.DataFrame:
+    """Add calibrated columns to a per-frame feature stream.
+
+    Adds ``ear_norm``, ``ear_left_norm``, ``ear_right_norm`` (ratio to the EAR
+    baseline) and ``mar_delta`` (MAR minus the MAR baseline). The input is
+    not modified.
+
+    Raises:
+        CalibrationError: If the calibration was rejected.
+    """
+    result.require_acceptable()
+    out = stream.copy()
+    for column in ("ear", "ear_left", "ear_right"):
+        out[f"{column}_norm"] = normalize(
+            out[column].to_numpy(dtype=np.float64), result.ear_baseline
+        )
+    out["mar_delta"] = out["mar"].to_numpy(dtype=np.float64) - result.mar_baseline
+    return out

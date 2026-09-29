@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 import pytest
 
 from drowsiness.calibration.baseline import (
@@ -6,9 +7,13 @@ from drowsiness.calibration.baseline import (
     EAR_SPREAD_TOO_WIDE,
     NO_VALID_FRAMES,
     TOO_FEW_VALID_FRAMES,
+    WINDOW_TOO_SHORT,
     CalibrationError,
     CalibrationResult,
+    calibrate_stream,
     compute_baseline,
+    normalize,
+    normalize_stream,
 )
 
 NAN = np.nan
@@ -156,3 +161,93 @@ def test_to_dict_includes_derived_fields():
 def test_valid_fraction_of_empty_result_is_zero():
     result = CalibrationResult(None, None, None, 0, 0, (NO_VALID_FRAMES,))
     assert result.valid_fraction == 0.0
+
+
+# --- normalize -------------------------------------------------------------
+
+
+def test_normalize_scalar_hand_checked():
+    assert normalize(0.15, 0.30) == pytest.approx(0.5)
+    assert normalize(0.30, 0.30) == pytest.approx(1.0)
+
+
+def test_normalize_array_keeps_nan():
+    np.testing.assert_allclose(
+        normalize(np.array([0.3, NAN, 0.06]), 0.3), [1.0, NAN, 0.2]
+    )
+
+
+@pytest.mark.parametrize("baseline", [None, 0.0, -0.3, NAN, np.inf])
+def test_normalize_rejects_unusable_baseline(baseline):
+    with pytest.raises(CalibrationError):
+        normalize(0.3, baseline)
+
+
+# --- calibrate_stream / normalize_stream -----------------------------------
+
+
+def feature_stream(ear, mar=None, detected=None, fps=10.0) -> pd.DataFrame:
+    ear = np.asarray(ear, dtype=float)
+    n = len(ear)
+    return pd.DataFrame(
+        {
+            "frame_index": np.arange(n),
+            "timestamp_ms": np.round(np.arange(n) * 1000 / fps).astype(int),
+            "face_detected": np.ones(n, bool) if detected is None else detected,
+            "ear": ear,
+            "ear_left": ear,
+            "ear_right": ear,
+            "mar": np.full(n, 0.05) if mar is None else mar,
+        }
+    )
+
+
+STREAM_CHECKS = dict(duration_s=30, **CHECKS)
+
+
+def test_calibrate_stream_uses_only_the_first_duration_seconds():
+    # 30 s of clean open eyes at 10 fps, then 10 s of closed eyes
+    ear = np.concatenate([np.tile([0.29, 0.30, 0.31], 100), np.full(100, 0.05)])
+    result = calibrate_stream(feature_stream(ear), **STREAM_CHECKS)
+
+    assert result.is_acceptable
+    assert result.total_frames == 300
+    assert result.ear_baseline == pytest.approx(0.30)
+
+
+def test_calibrate_stream_ignores_held_values():
+    ear = np.full(400, 0.30)
+    detected = np.ones(400, bool)
+    detected[:90] = False  # face lost for 9 s but values held by the gap policy
+    result = calibrate_stream(feature_stream(ear, detected=detected), **STREAM_CHECKS)
+
+    assert result.valid_frames == 210
+    assert result.rejection_reasons == (TOO_FEW_VALID_FRAMES,)
+
+
+def test_calibrate_stream_rejects_session_shorter_than_window():
+    result = calibrate_stream(feature_stream(np.full(200, 0.30)), **STREAM_CHECKS)
+    assert result.rejection_reasons == (WINDOW_TOO_SHORT,)
+
+
+def test_calibrate_stream_rejects_empty_stream():
+    with pytest.raises(ValueError, match="empty"):
+        calibrate_stream(feature_stream([]), **STREAM_CHECKS)
+
+
+def test_normalize_stream_adds_calibrated_columns():
+    stream = feature_stream([0.30, 0.15, NAN], mar=np.array([0.05, 0.65, NAN]))
+    result = CalibrationResult(0.30, 0.05, 0.01, 300, 300, ())
+
+    out = normalize_stream(stream, result)
+
+    np.testing.assert_allclose(out["ear_norm"], [1.0, 0.5, NAN])
+    np.testing.assert_allclose(out["ear_left_norm"], [1.0, 0.5, NAN])
+    np.testing.assert_allclose(out["mar_delta"], [0.0, 0.6, NAN])
+    assert "ear_norm" not in stream.columns  # input untouched
+
+
+def test_normalize_stream_refuses_rejected_calibration():
+    rejected = CalibrationResult(0.30, 0.05, 0.2, 300, 300, (EAR_SPREAD_TOO_WIDE,))
+    with pytest.raises(CalibrationError, match=EAR_SPREAD_TOO_WIDE):
+        normalize_stream(feature_stream([0.3]), rejected)
