@@ -54,6 +54,15 @@ split:
     test: 0.15
 
 models:
+  # Hand-tuned rule baseline (learns nothing): an indicator fires when its window
+  # statistic crosses the threshold; score = fired weight / total weight.
+  hand_rule: # PLACEHOLDER values, to be hand-tuned on real data (Phase 6)
+    ear_norm_mean_below: 0.8
+    perclos_at_least: 0.15
+    max_closure_s_at_least: 1.0
+    mar_delta_max_at_least: 0.3
+    pitch_var_at_least: 50.0 # degrees^2: head nodding
+    weights: { ear: 1, perclos: 2, closure: 2, yawn: 1, nod: 1 }
   # Hyperparameter grids, searched against the validation set only (Phase 6).
   logistic_regression:
     C: [0.01, 0.1, 1.0, 10.0]

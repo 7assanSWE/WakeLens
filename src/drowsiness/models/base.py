@@ -1,0 +1,67 @@
+"""Common interface for every rung of the model ladder."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from typing import Any, Self
+
+import numpy as np
+import pandas as pd
+
+from drowsiness.windowing.windows import STAT_NAMES
+
+# Window statistics used as model inputs. The valid/held fractions describe
+# data quality, not drowsiness, and are left out so no model can learn
+# dataset artifacts (e.g. more face dropouts in drowsy recordings).
+MODEL_FEATURES: tuple[str, ...] = tuple(
+    name for name in STAT_NAMES if name not in ("valid_fraction", "held_fraction")
+)
+
+
+def check_xy(X: pd.DataFrame, y: np.ndarray | None = None) -> np.ndarray | None:
+    """Validate a feature table (and labels, if given) for fit/score.
+
+    Raises:
+        ValueError: On an empty table, missing feature columns, or labels
+            that are not 0/1 or do not match the table length.
+    """
+    if len(X) == 0:
+        raise ValueError("Feature table is empty")
+    missing = [c for c in MODEL_FEATURES if c not in X.columns]
+    if missing:
+        raise ValueError(f"Feature table is missing columns: {missing}")
+    if y is None:
+        return None
+    y = np.asarray(y)
+    if y.shape != (len(X),):
+        raise ValueError(f"Labels shape {y.shape} does not match {len(X)} rows")
+    if not set(np.unique(y)) <= {0, 1}:
+        raise ValueError(f"Labels must be 0/1, got {np.unique(y)}")
+    return y.astype(int)
+
+
+class WindowClassifier(ABC):
+    """A model that scores windows for drowsiness.
+
+    Scores are probability-like values in ``[0, 1]`` (higher = more drowsy),
+    so every rung can be thresholded and ranked by the same evaluation code.
+    """
+
+    name: str = "window_classifier"
+
+    @abstractmethod
+    def fit(self, X: pd.DataFrame, y: np.ndarray) -> Self:
+        """Fit on training windows (``X`` has :data:`MODEL_FEATURES`)."""
+
+    @abstractmethod
+    def predict_scores(self, X: pd.DataFrame) -> np.ndarray:
+        """Drowsiness score in ``[0, 1]`` for every row of ``X``."""
+
+    def predict(self, window: Mapping[str, float]) -> float:
+        """Drowsiness score for a single window's statistics."""
+        return float(self.predict_scores(pd.DataFrame([dict(window)]))[0])
+
+    def params(self) -> dict[str, Any]:
+        """Hyperparameters and fitted values worth reporting."""
+        return {}
