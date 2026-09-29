@@ -9,17 +9,30 @@ caught by :func:`assert_no_leakage` rather than silently deduplicated.
 
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
+
+from drowsiness.config import require, resolve_path
+
+logger = logging.getLogger(__name__)
 
 SPLITS: tuple[str, ...] = ("train", "val", "test")
 
 
 class LeakageError(RuntimeError):
     """Raised when a subject's data could reach more than one split."""
+
+
+class SplitMismatchError(ValueError):
+    """Raised when a frozen split file no longer matches the config or data."""
 
 
 @dataclass(frozen=True)
@@ -200,3 +213,108 @@ def assign_splits(
     out["split"] = out["subject_id"].astype(str).map(lambda s: mapping[s][0])
     assert_no_leakage(out, split_assignment)
     return out
+
+
+def split_path(config: dict[str, Any], dataset: str) -> Path:
+    """``<paths.splits_dir>/<dataset>_split.json``."""
+    return resolve_path(require(config, "paths.splits_dir")) / f"{dataset}_split.json"
+
+
+def save_split(assignment: SplitAssignment, path: str | Path) -> Path:
+    """Write an assignment to JSON. Never overwrites an existing split file.
+
+    Raises:
+        FileExistsError: If ``path`` already exists.
+    """
+    path = Path(path)
+    if path.exists():
+        raise FileExistsError(f"Refusing to overwrite frozen split file {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "dataset": assignment.dataset,
+        "seed": assignment.seed,
+        "ratios": assignment.ratios,
+        "created_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "splits": {split: list(assignment.subjects(split)) for split in SPLITS},
+    }
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def load_split(path: str | Path) -> SplitAssignment:
+    """Read an assignment from JSON (does not check for leakage).
+
+    Raises:
+        FileNotFoundError: If the file does not exist.
+        ValueError: If required keys or splits are missing.
+    """
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Split file not found: {path}")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    missing = [k for k in ("dataset", "seed", "ratios", "splits") if k not in payload]
+    if missing:
+        raise ValueError(f"{path} is missing keys: {missing}")
+    if set(payload["splits"]) != set(SPLITS):
+        raise ValueError(f"{path} must list splits {SPLITS}")
+    return SplitAssignment(
+        dataset=payload["dataset"],
+        seed=int(payload["seed"]),
+        ratios={k: float(v) for k, v in payload["ratios"].items()},
+        splits={k: tuple(str(s) for s in v) for k, v in payload["splits"].items()},
+    )
+
+
+def load_or_create_split(
+    path: str | Path,
+    subject_ids: Iterable[str],
+    *,
+    ratios: Mapping[str, float],
+    seed: int,
+    dataset: str,
+) -> tuple[SplitAssignment, bool]:
+    """Load the frozen split if it exists, else create and save it.
+
+    Once a split file exists it is never regenerated: a changed seed or
+    ratios, a different dataset name, or subjects missing from the file
+    raise instead. To re-split deliberately, delete the file by hand (and
+    retrain everything trained against the old split).
+
+    Returns:
+        The assignment, and whether it was newly created.
+
+    Raises:
+        SplitMismatchError: If the existing file disagrees with the arguments.
+    """
+    path = Path(path)
+    subjects = {str(s) for s in subject_ids}
+    if not path.exists():
+        assignment = subject_independent_split(subjects, ratios, seed, dataset)
+        save_split(assignment, path)
+        logger.info("Created split %s for %d subjects", path, len(subjects))
+        return assignment, True
+
+    assignment = load_split(path)
+    wanted = {"dataset": dataset, "seed": seed, "ratios": _validate_ratios(ratios)}
+    stored = {
+        "dataset": assignment.dataset,
+        "seed": assignment.seed,
+        "ratios": assignment.ratios,
+    }
+    if stored != wanted:
+        raise SplitMismatchError(
+            f"{path} was created with {stored} but the config now says {wanted}. "
+            "The split is frozen; delete the file deliberately to re-split."
+        )
+    new = sorted(subjects - assignment.all_subjects())
+    if new:
+        raise SplitMismatchError(
+            f"Subjects {new} are not in the frozen split {path}. "
+            "Delete the file deliberately to re-split with them."
+        )
+    absent = sorted(assignment.all_subjects() - subjects)
+    if absent:
+        logger.info(
+            "%d split subjects have no data in this run: %s", len(absent), absent
+        )
+    return assignment, False
