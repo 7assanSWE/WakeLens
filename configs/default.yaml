@@ -15,6 +15,8 @@ paths:
 datasets:
   nthu_ddd:
     root: data/raw/nthu-ddd
+    labels_path: data/raw/nthu-ddd/labels.csv # labels.csv format: see drowsiness.windowing.labels
+    sessions_path: data/raw/nthu-ddd/sessions.csv
     fps: 30 # PLACEHOLDER: confirm per video once the dataset is available (Phase 1)
 
 landmarks:
