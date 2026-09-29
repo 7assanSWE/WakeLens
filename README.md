@@ -91,7 +91,7 @@ It needs two CSVs (paths from `datasets.<name>.labels_path` / `sessions_path`, o
 
 A window is labeled drowsy when at least `windowing.label_min_fraction` of its labeled frames are.
 
-**5. Train** (Phase 5 split + leakage gate; model training arrives in Phase 6):
+**5. Train and compare the model ladder** (Phases 5–6):
 
 ```bash
 uv run python scripts/run_train.py --dataset nthu_ddd
@@ -102,6 +102,30 @@ ratios from `split.ratios`) and freezes the assignment in `data/splits/<dataset>
 is committed to git. Later runs only load it: a changed seed/ratios or unseen subjects raise
 instead of silently re-splitting (delete the file by hand to re-split, then retrain everything).
 Before any training, `assert_no_leakage` must pass or the run aborts.
+
+It then trains every rung of the ladder on the training split and evaluates each on the
+validation split with the same metrics and threshold (`evaluation.threshold`); the test split is
+not touched:
+
+| Rung | Model |
+| --- | --- |
+| 0 | Majority class (training drowsy rate; ROC-AUC 0.5 floor) |
+| 1 | Single EAR threshold on `ear_norm_mean` (Youden-optimal on train) |
+| 2 | Hand-tuned rule: weighted EAR / PERCLOS / closure / yawn / nod indicators (`models.hand_rule`) |
+| 3–5 | Logistic regression, random forest, XGBoost, each grid-searched on validation (`models.<name>` grids, `models.selection_metric`) |
+
+Outputs: `reports/<dataset>/baseline_comparison.csv` (one row per rung: accuracy, precision,
+recall, specificity, F1, FPR, FNR, ROC-AUC, PR-AUC, confusion counts, seed, split file),
+`reports/<dataset>/hparam_search.csv`, and fitted models in `data/models/<dataset>/`.
+
+**Pipeline smoke test without video** — a seeded synthetic dataset (not real data; its metrics
+mean nothing about real-world accuracy, and its split/reports are gitignored):
+
+```bash
+uv run python scripts/make_synthetic_dataset.py
+uv run python scripts/run_windows.py --dataset synthetic
+uv run python scripts/run_train.py --dataset synthetic
+```
 
 ## Layout
 
