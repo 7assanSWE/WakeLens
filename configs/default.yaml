@@ -80,3 +80,8 @@ models:
 
 evaluation:
   threshold: 0.5 # score >= threshold -> predicted drowsy
+  # Phase 8 headline targets, evaluated per condition on the test split.
+  condition_column: lighting # session tag from sessions.csv
+  target_metric: accuracy
+  targets: { day: 0.75, night: 0.70 }
+  max_drowsy_rate_gap: 0.1 # warn when conditions differ more than this in drowsy rate
