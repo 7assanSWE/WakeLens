@@ -118,6 +118,21 @@ Outputs: `reports/<dataset>/baseline_comparison.csv` (one row per rung: accuracy
 recall, specificity, F1, FPR, FNR, ROC-AUC, PR-AUC, confusion counts, seed, split file),
 `reports/<dataset>/hparam_search.csv`, and fitted models in `data/models/<dataset>/`.
 
+**6. Day/night evaluation** (Phase 8):
+
+```bash
+uv run python scripts/run_eval_conditions.py --dataset nthu_ddd
+```
+
+Evaluates the chosen model (default: the best validation rung in `baseline_comparison.csv`;
+override with `--model`) on the **test** split, separately for each value of
+`evaluation.condition_column` (`lighting` → day / night), and checks `evaluation.targets`
+(accuracy ≥ 0.75 day, ≥ 0.70 night). Writes `reports/<dataset>/day_night_report.csv` (full metric
+suite per condition, subjects, drowsy rate, target, `meets_target`) and `day_night_confounds.json`,
+which lists the subjects in each condition, those shared by both, and the drowsy-rate gap, with
+warnings when a day/night difference could be a subject-mix or base-rate effect instead of a
+lighting effect.
+
 **Pipeline smoke test without video** — a seeded synthetic dataset (not real data; its metrics
 mean nothing about real-world accuracy, and its split/reports are gitignored):
 
@@ -125,6 +140,7 @@ mean nothing about real-world accuracy, and its split/reports are gitignored):
 uv run python scripts/make_synthetic_dataset.py
 uv run python scripts/run_windows.py --dataset synthetic
 uv run python scripts/run_train.py --dataset synthetic
+uv run python scripts/run_eval_conditions.py --dataset synthetic
 ```
 
 ## Layout
