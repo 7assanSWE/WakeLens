@@ -189,6 +189,9 @@ def generate_dataset(
 ) -> list[SyntheticSession]:
     """Two sessions per subject: one alert, one turning drowsy after calibration.
 
+    Drowsiness starts at a random time in the first half of the session's
+    post-calibration period.
+
     Subjects alternate between day and night recordings.
 
     Raises:
@@ -205,7 +208,9 @@ def generate_dataset(
         subject = f"syn{i:03d}"
         baseline = float(np.clip(rng.normal(0.29, 0.03), 0.2, 0.38))
         lighting = "night" if i % 2 else "day"
-        drowsy_from = float(rng.uniform(calibration_s + 10, duration_s / 2))
+        # Onset falls in the first half of the post-calibration time.
+        post = duration_s - calibration_s
+        drowsy_from = float(rng.uniform(calibration_s, calibration_s + post / 2))
         for session, start in (("alert", None), ("drowsy", drowsy_from)):
             sessions.append(
                 generate_session(
