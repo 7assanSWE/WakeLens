@@ -12,6 +12,7 @@ from drowsiness.calibration.baseline import (
     CalibrationResult,
     calibrate_stream,
     compute_baseline,
+    find_calibration_window,
     normalize,
     normalize_stream,
 )
@@ -269,3 +270,79 @@ def test_normalize_stream_refuses_rejected_calibration():
     )
     with pytest.raises(CalibrationError, match=EAR_SPREAD_TOO_WIDE):
         normalize_stream(feature_stream([0.3]), rejected)
+
+
+# --- calibration window search ----------------------------------------------
+
+
+def noisy_then_stable(noisy_s: int, stable_s: int) -> np.ndarray:
+    """10 fps: EAR alternating 0.2/0.4 (talking), then a steady 0.3."""
+    return np.concatenate(
+        [
+            np.tile([0.2, 0.4], noisy_s * 5),
+            np.tile([0.297, 0.3, 0.303], stable_s * 10 // 3),
+        ]
+    )
+
+
+SEARCH = dict(duration_s=10, step_s=1.0, **CHECKS)
+
+
+def test_calibrate_stream_with_start_offset():
+    stream = feature_stream(noisy_then_stable(20, 30))
+    assert not calibrate_stream(
+        stream, **{**STREAM_CHECKS, "duration_s": 10}
+    ).is_acceptable
+    later = calibrate_stream(stream, start_s=20, **{**STREAM_CHECKS, "duration_s": 10})
+    assert later.is_acceptable
+    assert later.total_frames == 100
+    assert later.ear_baseline == pytest.approx(0.3)
+
+
+def test_search_finds_the_first_stable_window():
+    start_s, result = find_calibration_window(
+        feature_stream(noisy_then_stable(20, 30)), **SEARCH
+    )
+    # A window starting at s holds 5 * (20 - s) frames at each noisy extreme
+    # (0.2 and 0.4). Its quartiles fall inside the steady values once that is
+    # <= 24 of 100 frames, i.e. from s = 16: IQR is robust to partial talking.
+    # s = 15 is also accepted (relative IQR 0.18) but 16+ is steadier (0.02).
+    assert start_s == 16.0
+    assert result.is_acceptable
+    assert result.ear_baseline == pytest.approx(0.3)
+
+
+def test_search_prefers_the_most_stable_window():
+    ear = np.concatenate(
+        [
+            np.tile([0.28, 0.30, 0.32], 100),  # 0-30 s: acceptable, rel IQR ~0.13
+            np.tile([0.297, 0.3, 0.303], 100),  # 30-60 s: steadier, rel IQR 0.02
+        ]
+    )
+    start_s, result = find_calibration_window(feature_stream(ear), **SEARCH)
+    # From s = 23 the wide segment's low tail (0.28) is under a quarter of
+    # the window, so both quartiles sit in the steady part: relative IQR 0.02
+    # beats the acceptable-but-wider 0.13 of the windows before it.
+    assert start_s == 23.0
+    assert result.ear_rel_iqr == pytest.approx(0.02, abs=0.001)
+
+
+def test_search_without_an_acceptable_window_returns_the_first_rejection():
+    stream = feature_stream(np.tile([0.2, 0.4], 200))
+    start_s, result = find_calibration_window(stream, **SEARCH)
+    assert start_s == 0.0
+    assert result.rejection_reasons == (EAR_SPREAD_TOO_WIDE,)
+
+
+def test_search_on_a_too_short_recording():
+    start_s, result = find_calibration_window(
+        feature_stream(np.full(50, 0.3)), **SEARCH
+    )
+    assert (start_s, result.rejection_reasons) == (0.0, (WINDOW_TOO_SHORT,))
+
+
+def test_search_rejects_non_positive_step():
+    with pytest.raises(ValueError, match="step_s"):
+        find_calibration_window(
+            feature_stream(np.full(200, 0.3)), **{**SEARCH, "step_s": 0}
+        )

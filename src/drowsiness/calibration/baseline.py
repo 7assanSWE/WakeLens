@@ -194,12 +194,15 @@ def calibrate_stream(
     min_valid_fraction: float,
     max_ear_rel_iqr: float,
     min_ear_baseline: float,
+    start_s: float = 0.0,
 ) -> CalibrationResult:
-    """Calibrate on the first ``duration_s`` seconds of a per-frame feature stream.
+    """Calibrate on ``duration_s`` seconds of a per-frame feature stream.
 
-    Only frames with ``face_detected`` count as measurements; values filled
-    by the gap policy are ignored. If the stream ends before ``duration_s``,
-    the calibration is also rejected with ``calibration_window_too_short``.
+    The window is ``start_s <= t < start_s + duration_s`` (the first seconds
+    by default). Only frames with ``face_detected`` count as measurements;
+    values filled by the gap policy are ignored. If the stream ends before
+    the window does, the calibration is also rejected with
+    ``calibration_window_too_short``.
 
     Args:
         stream: Phase 2 per-frame stream (``timestamp_ms``, ``face_detected``,
@@ -208,15 +211,19 @@ def calibrate_stream(
         min_valid_fraction: See :func:`compute_baseline`.
         max_ear_rel_iqr: See :func:`compute_baseline`.
         min_ear_baseline: See :func:`compute_baseline`.
+        start_s: Window start.
 
     Raises:
         ValueError: If the stream is empty.
     """
     if stream.empty:
         raise ValueError("Cannot calibrate on an empty stream")
-    end_ms = duration_s * 1000.0
+    start_ms = start_s * 1000.0
+    end_ms = start_ms + duration_s * 1000.0
     t = stream["timestamp_ms"].to_numpy()
-    window = stream[t < end_ms]
+    window = stream[(t >= start_ms) & (t < end_ms)]
+    if window.empty:
+        raise ValueError(f"No frames in calibration window starting at {start_s} s")
     detected = window["face_detected"].to_numpy(dtype=bool)
     result = compute_baseline(
         np.where(detected, window["ear"].to_numpy(dtype=np.float64), np.nan),
@@ -230,6 +237,55 @@ def calibrate_stream(
             result, rejection_reasons=(*result.rejection_reasons, WINDOW_TOO_SHORT)
         )
     return result
+
+
+def find_calibration_window(
+    stream: pd.DataFrame,
+    *,
+    duration_s: float,
+    step_s: float,
+    min_valid_fraction: float,
+    max_ear_rel_iqr: float,
+    min_ear_baseline: float,
+) -> tuple[float, CalibrationResult]:
+    """Pick the most stable acceptable calibration window in a recording.
+
+    For recordings that are alert throughout but were not recorded as a
+    still calibration (e.g. a dataset's "normal driving" clip), the first
+    seconds may include talking or looking around. Candidate windows start
+    every ``step_s`` seconds and must fit entirely in the recording; among
+    the accepted ones the lowest ``ear_rel_iqr`` wins (earliest on ties).
+
+    Returns:
+        ``(start_s, result)``. If no window is acceptable, the first window's
+        (rejected) result with ``start_s = 0``.
+
+    Raises:
+        ValueError: If the stream is empty or ``step_s`` is not positive.
+    """
+    if step_s <= 0:
+        raise ValueError(f"step_s must be positive, got {step_s}")
+    checks = {
+        "duration_s": duration_s,
+        "min_valid_fraction": min_valid_fraction,
+        "max_ear_rel_iqr": max_ear_rel_iqr,
+        "min_ear_baseline": min_ear_baseline,
+    }
+    first = calibrate_stream(stream, **checks)
+    best: tuple[float, CalibrationResult] | None = None
+    last_start_s = (stream["timestamp_ms"].max() / 1000.0) - duration_s
+    k = 0
+    while k * step_s <= last_start_s:
+        start_s = k * step_s
+        result = (
+            first if k == 0 else calibrate_stream(stream, start_s=start_s, **checks)
+        )
+        if result.is_acceptable and (
+            best is None or result.ear_rel_iqr < best[1].ear_rel_iqr
+        ):
+            best = (start_s, result)
+        k += 1
+    return best if best is not None else (0.0, first)
 
 
 def normalize_stream(stream: pd.DataFrame, result: CalibrationResult) -> pd.DataFrame:
