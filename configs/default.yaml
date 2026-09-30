@@ -14,10 +14,14 @@ paths:
 
 datasets:
   nthu_ddd:
-    root: data/raw/nthu-ddd
+    # Downloaded Kaggle frame archive (JPEG frames, not videos). If you rename or
+    # move the folder, update this one line.
+    frames_dir: "data/raw/archive/Multi class/train"
+    root: data/raw/nthu-ddd # index written by scripts/prepare_nthu_ddd.py
     labels_path: data/raw/nthu-ddd/labels.csv # labels.csv format: see drowsiness.windowing.labels
     sessions_path: data/raw/nthu-ddd/sessions.csv
-    fps: 30 # PLACEHOLDER: confirm per video once the dataset is available (Phase 1)
+    calibration_path: data/raw/nthu-ddd/calibration.csv # session -> calibration session
+    fps: 30 # frames carry no timing; 30 fps as in the original NTHU-DDD day videos
   own: # sessions recorded with scripts/record_session.py (Phase 9)
     labels_path: data/raw/own/labels.csv
     sessions_path: data/raw/own/sessions.csv
