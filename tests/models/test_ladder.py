@@ -6,7 +6,12 @@ from drowsiness.config import load_config
 from drowsiness.datasets.split import LeakageError
 from drowsiness.evaluation.metrics import METRIC_NAMES
 from drowsiness.models.base import MODEL_FEATURES
-from drowsiness.models.ladder import LADDER, train_ladder
+from drowsiness.models.ladder import (
+    LADDER,
+    choose_best_model,
+    load_trained_model,
+    train_ladder,
+)
 
 
 def small_config():
@@ -113,3 +118,35 @@ def test_empty_validation_split_raises():
     table.loc[table["split"] == "val", "usable"] = False
     with pytest.raises(ValueError, match="val split"):
         train_ladder(table, small_config())
+
+
+def test_choose_best_model_breaks_ties_toward_simpler_rung():
+    comparison = pd.DataFrame(
+        {"rung": [0, 3, 4], "model": ["a", "b", "c"], "roc_auc": [0.5, 0.9, 0.9]}
+    )
+    assert choose_best_model(comparison, "roc_auc") == "b"
+    with pytest.raises(ValueError, match="defined"):
+        choose_best_model(comparison.assign(roc_auc=np.nan), "roc_auc")
+
+
+def test_load_trained_model_picks_best_and_loads(tmp_path):
+    import joblib
+
+    from drowsiness.models.baselines import MajorityClassBaseline
+
+    config = small_config()
+    config["paths"].update(
+        reports_dir=str(tmp_path / "r"), models_dir=str(tmp_path / "m")
+    )
+    (tmp_path / "r" / "ds").mkdir(parents=True)
+    (tmp_path / "m" / "ds").mkdir(parents=True)
+    pd.DataFrame(
+        {"rung": [0, 1], "model": ["majority_class", "other"], "roc_auc": [0.9, 0.5]}
+    ).to_csv(tmp_path / "r/ds/baseline_comparison.csv", index=False)
+    joblib.dump(MajorityClassBaseline(), tmp_path / "m/ds/majority_class.joblib")
+
+    name, model = load_trained_model(config, "ds")
+    assert name == "majority_class"
+    assert isinstance(model, MajorityClassBaseline)
+    with pytest.raises(FileNotFoundError, match="other"):
+        load_trained_model(config, "ds", "other")

@@ -99,14 +99,6 @@ def test_explicit_model_and_validation_split(trained):
     assert (report["split"] == "val").all()
 
 
-def test_choose_model_breaks_ties_toward_simpler_rung():
-    script = load_script("run_eval_conditions")
-    comparison = pd.DataFrame(
-        {"rung": [0, 3, 4], "model": ["a", "b", "c"], "roc_auc": [0.5, 0.9, 0.9]}
-    )
-    assert script.choose_model(comparison, "roc_auc") == "b"
-
-
 def test_corrupted_split_aborts(trained, tmp_path):
     split_file = trained["tmp"] / "splits_dir/synthetic_split.json"
     original = split_file.read_text(encoding="utf-8")

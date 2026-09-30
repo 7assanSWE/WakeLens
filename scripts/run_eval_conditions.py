@@ -22,7 +22,6 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import joblib
 import pandas as pd
 
 from drowsiness.config import load_config, require, resolve_path
@@ -32,6 +31,7 @@ from drowsiness.evaluation.conditions import (
     condition_confounds,
     evaluate_by_condition,
 )
+from drowsiness.models.ladder import load_trained_model
 
 logger = logging.getLogger("run_eval_conditions")
 
@@ -47,20 +47,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--config", type=Path, help="Config YAML (default: configs/default.yaml)"
     )
     return parser.parse_args(argv)
-
-
-def choose_model(comparison: pd.DataFrame, metric: str) -> str:
-    """Best rung by validation ``metric``; ties go to the lower (simpler) rung.
-
-    Raises:
-        ValueError: If no rung has a defined value for ``metric``.
-    """
-    ranked = comparison.dropna(subset=[metric]).sort_values(
-        [metric, "rung"], ascending=[False, True]
-    )
-    if ranked.empty:
-        raise ValueError(f"No model has a defined validation {metric}")
-    return str(ranked.iloc[0]["model"])
 
 
 def report_name(condition: str) -> str:
@@ -96,21 +82,7 @@ def main(argv: list[str] | None = None) -> Path:
     windows = assign_splits(pd.read_parquet(windows_path), assignment)
     logger.info("Leakage check passed")
 
-    comparison_path = reports / "baseline_comparison.csv"
-    if not comparison_path.is_file():
-        raise FileNotFoundError(f"{comparison_path} not found; run run_train.py first")
-    comparison = pd.read_csv(comparison_path)
-    model_name = args.model or choose_model(
-        comparison, require(config, "models.selection_metric")
-    )
-    model_path = (
-        resolve_path(require(config, "paths.models_dir"))
-        / args.dataset
-        / f"{model_name}.joblib"
-    )
-    if not model_path.is_file():
-        raise FileNotFoundError(f"Model file {model_path} not found")
-    model = joblib.load(model_path)
+    model_name, model = load_trained_model(config, args.dataset, args.model)
     logger.info(
         "Evaluating %s on the %s split by %s", model_name, args.split, condition
     )

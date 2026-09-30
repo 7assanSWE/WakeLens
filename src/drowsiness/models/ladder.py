@@ -11,10 +11,11 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
+import joblib
 import numpy as np
 import pandas as pd
 
-from drowsiness.config import require
+from drowsiness.config import require, resolve_path
 from drowsiness.datasets.split import LeakageError
 from drowsiness.evaluation.metrics import full_report
 from drowsiness.models.base import MODEL_FEATURES, WindowClassifier
@@ -129,3 +130,55 @@ def train_ladder(windows: pd.DataFrame, config: dict[str, Any]) -> LadderResult:
     trial_table = pd.concat(trials, ignore_index=True)
     trial_table = trial_table[["model", *[c for c in trial_table if c != "model"]]]
     return LadderResult(pd.DataFrame(rows), trial_table, models)
+
+
+def choose_best_model(comparison: pd.DataFrame, metric: str) -> str:
+    """Best rung by validation ``metric``; ties go to the lower (simpler) rung.
+
+    Raises:
+        ValueError: If no rung has a defined value for ``metric``.
+    """
+    ranked = comparison.dropna(subset=[metric]).sort_values(
+        [metric, "rung"], ascending=[False, True]
+    )
+    if ranked.empty:
+        raise ValueError(f"No model has a defined validation {metric}")
+    return str(ranked.iloc[0]["model"])
+
+
+def load_trained_model(
+    config: dict[str, Any], dataset: str, name: str | None = None
+) -> tuple[str, WindowClassifier]:
+    """Load a model saved by run_train.py.
+
+    Args:
+        config: Loaded config (``paths``, ``models.selection_metric``).
+        dataset: Dataset the model was trained on.
+        name: Rung name; default: the best on validation per
+            ``<reports_dir>/<dataset>/baseline_comparison.csv``.
+
+    Returns:
+        ``(name, model)``.
+
+    Raises:
+        FileNotFoundError: If the comparison table or model file is missing.
+    """
+    if name is None:
+        comparison_path = (
+            resolve_path(require(config, "paths.reports_dir"))
+            / dataset
+            / "baseline_comparison.csv"
+        )
+        if not comparison_path.is_file():
+            raise FileNotFoundError(
+                f"{comparison_path} not found; run run_train.py first"
+            )
+        name = choose_best_model(
+            pd.read_csv(comparison_path), require(config, "models.selection_metric")
+        )
+    model_path = (
+        resolve_path(require(config, "paths.models_dir")) / dataset / f"{name}.joblib"
+    )
+    if not model_path.is_file():
+        raise FileNotFoundError(f"Model file {model_path} not found")
+    return name, joblib.load(model_path)
