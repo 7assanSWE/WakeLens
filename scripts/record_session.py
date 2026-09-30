@@ -41,6 +41,7 @@ from drowsiness.collection.recorder import (
     session_paths,
 )
 from drowsiness.config import load_config, require, resolve_path
+from drowsiness.deploy import camera as camera_module
 from drowsiness.landmarks.extractor import LandmarkExtractor
 
 logger = logging.getLogger("record_session")
@@ -57,15 +58,8 @@ def clock() -> float:
 
 
 def open_camera(index: int) -> FrameSource:
-    """Open a camera with OpenCV.
-
-    Raises:
-        RuntimeError: If the camera cannot be opened.
-    """
-    capture = cv2.VideoCapture(index)
-    if not capture.isOpened():
-        raise RuntimeError(f"Could not open camera {index}")
-    return capture
+    """Open the camera (replaceable in tests)."""
+    return camera_module.open_camera(index)
 
 
 class OpenCvUI:
