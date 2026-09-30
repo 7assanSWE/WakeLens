@@ -60,6 +60,10 @@ calibration:
   # (IQR / median). 0.2 = the earlier absolute 0.05 at a typical EAR of 0.25, but
   # fair across eye shapes; absolute IQR rejected most real NTHU-DDD references.
   max_ear_rel_iqr: 0.2
+  # Sessions mapped to a reference recording (calibration.csv, e.g. NTHU-DDD)
+  # calibrate on its most stable window, searched in steps of this many seconds;
+  # null = its first seconds. Scripted own recordings always use the first seconds.
+  reference_search_step_s: 1.0
   min_ear_baseline: 0.15 # PLACEHOLDER: lower median EAR means eyes were not open during calibration (Phase 3)
 
 windowing:

@@ -27,6 +27,7 @@ import pandas as pd
 from drowsiness.calibration.baseline import (
     CalibrationResult,
     calibrate_stream,
+    find_calibration_window,
     normalize_stream,
 )
 from drowsiness.config import load_config, require, resolve_path
@@ -139,21 +140,30 @@ def main(argv: list[str] | None = None) -> Path:
     closed_threshold = require(config, "features.ear_norm_closed_threshold")
     min_valid = require(config, "windowing.min_valid_fraction")
 
-    cache: dict[tuple[str, str], CalibrationResult] = {}
+    checks = {
+        "duration_s": calibration["duration_s"],
+        "min_valid_fraction": calibration["min_valid_fraction"],
+        "max_ear_rel_iqr": calibration["max_ear_rel_iqr"],
+        "min_ear_baseline": calibration["min_ear_baseline"],
+    }
+    search_step_s = calibration.get("reference_search_step_s")
+    cache: dict[tuple[str, str], tuple[float, CalibrationResult]] = {}
 
-    def calibrate(subject_id: str, session_id: str, path: Path) -> CalibrationResult:
+    def calibrate_reference(
+        subject_id: str, session_id: str, path: Path
+    ) -> tuple[float, CalibrationResult]:
+        """Calibrate on a mapped reference recording (searched if configured)."""
         if (subject_id, session_id) not in cache:
             if not path.is_file():
                 raise FileNotFoundError(
                     f"Calibration session {subject_id}/{session_id} has no "
                     f"feature table ({path})"
                 )
-            cache[(subject_id, session_id)] = calibrate_stream(
-                pd.read_parquet(path),
-                duration_s=calibration["duration_s"],
-                min_valid_fraction=calibration["min_valid_fraction"],
-                max_ear_rel_iqr=calibration["max_ear_rel_iqr"],
-                min_ear_baseline=calibration["min_ear_baseline"],
+            stream = pd.read_parquet(path)
+            cache[(subject_id, session_id)] = (
+                find_calibration_window(stream, step_s=search_step_s, **checks)
+                if search_step_s
+                else (0.0, calibrate_stream(stream, **checks))
             )
         return cache[(subject_id, session_id)]
 
@@ -165,15 +175,29 @@ def main(argv: list[str] | None = None) -> Path:
         landmark_meta = json.loads(
             path.with_name(f"{session_id}.meta.json").read_text(encoding="utf-8")
         )
-        # Calibrate on a reference recording if one is mapped, else on this
-        # session's own first seconds (which are then not windowed).
-        reference = calibration_map.get((subject_id, session_id), session_id)
-        result = calibrate(
-            subject_id, reference, path.with_name(f"{reference}{FEATURES_SUFFIX}")
-        )
-        start_s = calibration["duration_s"] if reference == session_id else 0.0
+        # Mapped sessions calibrate on their reference recording and are
+        # windowed from the start, except windows overlapping a reference's
+        # own calibration stretch. Unmapped sessions calibrate on (and skip)
+        # their own first seconds, as a scripted recording does.
+        reference = calibration_map.get((subject_id, session_id))
+        excluded_ms: tuple[float, float] | None = None
+        if reference is None:
+            reference, cal_start_s = session_id, 0.0
+            result = calibrate_stream(stream, **checks)
+            start_s = calibration["duration_s"]
+        else:
+            cal_start_s, result = calibrate_reference(
+                subject_id, reference, path.with_name(f"{reference}{FEATURES_SUFFIX}")
+            )
+            start_s = 0.0
+            if reference == session_id:
+                excluded_ms = (
+                    cal_start_s * 1000,
+                    (cal_start_s + calibration["duration_s"]) * 1000,
+                )
         entry: dict[str, Any] = {
             "calibration_session": reference,
+            "calibration_start_s": cal_start_s,
             "calibration": result.to_dict(),
         }
         report["sessions"][key] = entry
@@ -221,6 +245,9 @@ def main(argv: list[str] | None = None) -> Path:
             condition_columns=condition_columns,
             label_min_fraction=require(config, "windowing.label_min_fraction"),
         )
+        if excluded_ms is not None:
+            lo, hi = excluded_ms
+            windows = [w for w in windows if w.end_ms <= lo or w.start_ms >= hi]
         entry["windows"] = len(windows)
         all_windows.extend(windows)
 

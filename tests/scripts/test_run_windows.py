@@ -189,3 +189,34 @@ def test_missing_reference_session_raises(dataset, tmp_path):
     )
     with pytest.raises(FileNotFoundError, match="s01/ghost"):
         run(dataset, "--calibration", str(calibration))
+
+
+def test_reference_calibration_searches_the_most_stable_window(dataset, tmp_path):
+    # s04's alert recording: 30 s of talking (EAR 0.2/0.4) then 40 s steady 0.3.
+    noisy_then_steady = np.concatenate([np.tile([0.2, 0.4], 150), np.full(400, 0.3)])
+    write_session(dataset["root"], "s04", "alert", 70, ear=noisy_then_steady)
+    write_session(dataset["root"], "s04", "yawning", 40, ear=0.3)
+    with dataset["labels"].open("a", encoding="utf-8") as f:
+        f.write("s04,alert,0,70000,0\ns04,yawning,0,40000,1\n")
+    with dataset["sessions"].open("a", encoding="utf-8") as f:
+        f.write("s04,alert,day\ns04,yawning,day\n")
+    calibration = tmp_path / "calibration.csv"
+    calibration.write_text(
+        "subject_id,session_id,calibration_session_id\n"
+        "s04,alert,alert\ns04,yawning,alert\n",
+        encoding="utf-8",
+    )
+
+    out = run(dataset, "--calibration", str(calibration))
+    meta = json.loads(out.with_name("windows.meta.json").read_text(encoding="utf-8"))
+    table = pd.read_parquet(out)
+
+    # First 30 s window whose quartiles avoid the 0.2/0.4 tails starts at 16 s.
+    assert meta["sessions"]["s04/alert"]["calibration_start_s"] == 16.0
+    assert meta["sessions"]["s04/yawning"]["calibration_start_s"] == 16.0
+    assert meta["sessions"]["s04/alert"]["calibration"]["ear_baseline"] == 0.3
+    # The reference's windows overlapping its calibration (16-46 s) are dropped.
+    alert = table[(table.subject_id == "s04") & (table.session_id == "alert")]
+    assert (alert["start_ms"] // 1000).tolist() == [0, 5, 50, 55, 60]
+    yawning = table[(table.subject_id == "s04") & (table.session_id == "yawning")]
+    assert len(yawning) == 7  # windowed from 0 s
