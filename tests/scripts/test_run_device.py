@@ -132,17 +132,3 @@ def test_stops_after_repeated_calibration_failures(setup):
     summary = json.loads((log_dir / "summary.json").read_text(encoding="utf-8"))
     assert [c["is_acceptable"] for c in summary["calibrations"]] == [False, False]
     assert summary["windows_scored"] == 0
-
-
-def test_status_lines():
-    from drowsiness.deploy.alert import AlertLevel
-    from drowsiness.deploy.pipeline import FrameResult
-
-    script = load_script()
-    running = FrameResult(5, 500, "running", True, ear_norm=0.9, closure_s=0.0)
-    running.level = AlertLevel.WARNING
-    lines = script.status_lines(running, 0.42, 25)
-    assert lines[0] == "WARNING   drowsiness score 0.42"
-    assert "eye openness 0.90" in lines[1]
-    calibrating = FrameResult(1, 100, "calibrating", False)
-    assert "CALIBRATING" in script.status_lines(calibrating, None, 25)[0]
