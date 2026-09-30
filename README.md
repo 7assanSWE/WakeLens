@@ -133,6 +133,23 @@ which lists the subjects in each condition, those shared by both, and the drowsy
 warnings when a day/night difference could be a subject-mix or base-rate effect instead of a
 lighting effect.
 
+**NTHU-DDD (Kaggle frame archive)** — the archive ships JPEG frames named
+`{subject}_{scenario}_{behavior}_{frame}_{label}.jpg`, not videos. Point
+`datasets.nthu_ddd.frames_dir` at its `Multi class/train` folder, then:
+
+```bash
+uv run python scripts/prepare_nthu_ddd.py          # index: frame lists, labels, sessions, calibration map
+uv run python scripts/extract_dataset.py --workers 6  # Phases 1-2 for all 27 sessions (resumable)
+uv run python scripts/run_windows.py --dataset nthu_ddd
+uv run python scripts/run_train.py --dataset nthu_ddd
+uv run python scripts/run_eval_conditions.py --dataset nthu_ddd --condition glasses
+```
+
+Each recording is rebuilt in frame order at 30 fps. Every session is calibrated on the same
+subject and scenario's all-alert `nonsleepyCombination` recording, on its most stable 30-s window
+(`calibration.reference_search_step_s`). The subset has 4 subjects and no night footage, so
+results rest on one validation and one test subject.
+
 **Recording your own data** (Phase 9) — follow [data/collection_protocol.md](data/collection_protocol.md)
 (consent, setup, conditions, what to tell the subject):
 
