@@ -7,6 +7,7 @@ from drowsiness.datasets.split import (
     load_or_create_split,
     load_split,
     save_split,
+    split_memberships,
     split_path,
     subject_independent_split,
 )
@@ -90,3 +91,15 @@ def test_new_subject_does_not_regenerate(tmp_path):
     load_or_create_split(path, SUBJECTS, **ARGS)
     with pytest.raises(SplitMismatchError, match="s99"):
         load_or_create_split(path, [*SUBJECTS, "s99"], **ARGS)
+
+
+def test_split_memberships_finds_subjects_across_files(tmp_path):
+    load_or_create_split(
+        tmp_path / "a_split.json", SUBJECTS, **{**ARGS, "dataset": "a"}
+    )
+    load_or_create_split(
+        tmp_path / "b_split.json", ["s00", "x1", "x2"], **{**ARGS, "dataset": "b"}
+    )
+    found = split_memberships("s00", tmp_path)
+    assert [dataset for dataset, _ in found] == ["a", "b"]
+    assert split_memberships("fresh", tmp_path) == []

@@ -318,3 +318,18 @@ def load_or_create_split(
             "%d split subjects have no data in this run: %s", len(absent), absent
         )
     return assignment, False
+
+
+def split_memberships(subject_id: str, splits_dir: str | Path) -> list[tuple[str, str]]:
+    """``(dataset, split)`` for every saved split file that lists ``subject_id``.
+
+    Empty for a fresh subject: one never used for training, validation or
+    testing.
+    """
+    found = []
+    for path in sorted(Path(splits_dir).glob("*_split.json")):
+        assignment = load_split(path)
+        for split in SPLITS:
+            if subject_id in assignment.subjects(split):
+                found.append((assignment.dataset, split))
+    return found
