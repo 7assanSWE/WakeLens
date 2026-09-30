@@ -1,0 +1,196 @@
+"""Alert outputs: what the alert level actually drives.
+
+Every output gets ``update(level, t_s)`` on every frame and ``close()`` at
+the end. On a laptop: log lines and beeps. On a Jetson: GPIO pins (e.g. an
+LED or vibration motor for WARNING, a buzzer for ALARM).
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+import threading
+from collections.abc import Callable, Sequence
+from types import ModuleType
+from typing import Any, Protocol
+
+from drowsiness.deploy.alert import AlertLevel
+
+logger = logging.getLogger(__name__)
+
+
+class AlertOutput(Protocol):
+    """Anything driven by the alert level."""
+
+    def update(self, level: AlertLevel, t_s: float) -> None:
+        """Reflect the current level (called every frame)."""
+        ...
+
+    def close(self) -> None:
+        """Turn everything off and release resources."""
+        ...
+
+
+class LogOutput:
+    """Logs every level change."""
+
+    def __init__(self) -> None:
+        """Start at NONE."""
+        self._level = AlertLevel.NONE
+
+    def update(self, level: AlertLevel, t_s: float) -> None:
+        """Log when the level changes."""
+        if level != self._level:
+            log = logger.warning if level > self._level else logger.info
+            log("t=%.1f s: alert %s -> %s", t_s, self._level.name, level.name)
+            self._level = level
+
+    def close(self) -> None:
+        """Nothing to release."""
+
+
+def default_beep(frequency_hz: int, duration_ms: int) -> None:
+    """Beep through the OS: winsound on Windows, the terminal bell elsewhere."""
+    if sys.platform == "win32":
+        import winsound
+
+        winsound.Beep(frequency_hz, duration_ms)
+    else:
+        sys.stdout.write("\a")
+        sys.stdout.flush()
+
+
+class SoundOutput:
+    """Beeps while alerting without blocking the video loop.
+
+    WARNING: a short low beep every ``warning_every_s``. ALARM: a high beep
+    every ``alarm_every_s``. Each beep plays on a background thread; a beep
+    is skipped (never queued) if the previous one is still playing.
+    """
+
+    def __init__(
+        self,
+        *,
+        warning_every_s: float,
+        alarm_every_s: float,
+        beep: Callable[[int, int], None] = default_beep,
+        background: bool = True,
+    ) -> None:
+        """Configure beep intervals; ``beep(freq_hz, ms)`` makes the sound."""
+        self.intervals = {
+            AlertLevel.WARNING: (warning_every_s, 660, 150),
+            AlertLevel.ALARM: (alarm_every_s, 1320, 250),
+        }
+        self._beep = beep
+        self._background = background
+        self._last_beep_s: float | None = None
+        self._level = AlertLevel.NONE
+        self._thread: threading.Thread | None = None
+
+    def update(self, level: AlertLevel, t_s: float) -> None:
+        """Beep if alerting and the level's interval has elapsed (or it rose)."""
+        rose = level > self._level
+        self._level = level
+        if level == AlertLevel.NONE:
+            self._last_beep_s = None
+            return
+        every_s, freq, ms = self.intervals[level]
+        if rose or self._last_beep_s is None or t_s - self._last_beep_s >= every_s:
+            self._last_beep_s = t_s
+            self._play(freq, ms)
+
+    def _play(self, freq: int, ms: int) -> None:
+        if not self._background:
+            self._beep(freq, ms)
+            return
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(target=self._beep, args=(freq, ms), daemon=True)
+        self._thread.start()
+
+    def close(self) -> None:
+        """Wait briefly for a playing beep to finish."""
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+
+
+class GpioOutput:
+    """Drives one GPIO pin per alert level (Jetson.GPIO / RPi.GPIO API).
+
+    WARNING sets ``warning_pin`` high; ALARM sets both pins high.
+    """
+
+    def __init__(
+        self,
+        *,
+        warning_pin: int,
+        alarm_pin: int,
+        mode: str = "BOARD",
+        gpio: ModuleType | Any | None = None,  # noqa: ANN401
+    ) -> None:
+        """Set up the pins as outputs, low.
+
+        Args:
+            warning_pin: Pin for WARNING (e.g. LED or vibration motor driver).
+            alarm_pin: Pin for ALARM (e.g. buzzer driver).
+            mode: Pin numbering, ``BOARD`` (header pin numbers) or ``BCM``.
+            gpio: The GPIO module; imported (Jetson.GPIO, then RPi.GPIO) if None.
+
+        Raises:
+            RuntimeError: If no GPIO library is available (not on a board).
+        """
+        if gpio is None:
+            gpio = self._import_gpio()
+        self.gpio = gpio
+        self.pins = {AlertLevel.WARNING: warning_pin, AlertLevel.ALARM: alarm_pin}
+        gpio.setmode(getattr(gpio, mode))
+        for pin in self.pins.values():
+            gpio.setup(pin, gpio.OUT, initial=gpio.LOW)
+        self._level = AlertLevel.NONE
+
+    @staticmethod
+    def _import_gpio() -> ModuleType:
+        for name in ("Jetson.GPIO", "RPi.GPIO"):
+            try:
+                return __import__(name, fromlist=["GPIO"])
+            except ImportError:
+                continue
+        raise RuntimeError(
+            "No GPIO library found (Jetson.GPIO or RPi.GPIO); run on the board "
+            "or drop --gpio"
+        )
+
+    def update(self, level: AlertLevel, t_s: float) -> None:
+        """Set the pins when the level changes."""
+        if level == self._level:
+            return
+        self._level = level
+        g = self.gpio
+        g.output(self.pins[AlertLevel.WARNING], g.HIGH if level >= 1 else g.LOW)
+        g.output(self.pins[AlertLevel.ALARM], g.HIGH if level >= 2 else g.LOW)
+
+    def close(self) -> None:
+        """Drive pins low and release them."""
+        self.update(AlertLevel.NONE, 0.0)
+        self.gpio.cleanup(list(self.pins.values()))
+
+
+class MultiOutput:
+    """Fans one update out to several outputs."""
+
+    def __init__(self, outputs: Sequence[AlertOutput]) -> None:
+        """Wrap ``outputs``."""
+        self.outputs = list(outputs)
+
+    def update(self, level: AlertLevel, t_s: float) -> None:
+        """Update every output."""
+        for output in self.outputs:
+            output.update(level, t_s)
+
+    def close(self) -> None:
+        """Close every output, even if one fails."""
+        for output in self.outputs:
+            try:
+                output.close()
+            except Exception:
+                logger.exception("Failed to close %s", type(output).__name__)

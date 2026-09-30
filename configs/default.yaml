@@ -116,3 +116,10 @@ deploy: # real-time pipeline (Phase 11): scripts/run_device.py
     escalate_after_s: 10 # continued drowsiness this long after WARNING -> ALARM
     eyes_closed_alarm_s: 2.0 # eyes closed this long -> immediate ALARM
     alarm_min_s: 3.0 # an eyes-closed ALARM lasts at least this long
+  sound: # laptop / speaker beeps (scripts/run_device.py --no-sound to mute)
+    warning_every_s: 3.0
+    alarm_every_s: 0.7
+  gpio: # Jetson 40-pin header (--gpio): e.g. LED or vibration motor, buzzer
+    mode: BOARD # physical header pin numbers
+    warning_pin: 11
+    alarm_pin: 13
