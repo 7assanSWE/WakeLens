@@ -56,7 +56,10 @@ features:
 calibration:
   duration_s: 30
   min_valid_fraction: 0.8 # PLACEHOLDER: fraction of frames with a detected face (Phase 3)
-  max_ear_iqr: 0.05 # PLACEHOLDER: EAR spread bound for a stable baseline (Phase 3)
+  # EAR spread bound for a stable baseline, relative to the driver's median EAR
+  # (IQR / median). 0.2 = the earlier absolute 0.05 at a typical EAR of 0.25, but
+  # fair across eye shapes; absolute IQR rejected most real NTHU-DDD references.
+  max_ear_rel_iqr: 0.2
   min_ear_baseline: 0.15 # PLACEHOLDER: lower median EAR means eyes were not open during calibration (Phase 3)
 
 windowing:

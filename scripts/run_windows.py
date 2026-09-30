@@ -152,7 +152,7 @@ def main(argv: list[str] | None = None) -> Path:
                 pd.read_parquet(path),
                 duration_s=calibration["duration_s"],
                 min_valid_fraction=calibration["min_valid_fraction"],
-                max_ear_iqr=calibration["max_ear_iqr"],
+                max_ear_rel_iqr=calibration["max_ear_rel_iqr"],
                 min_ear_baseline=calibration["min_ear_baseline"],
             )
         return cache[(subject_id, session_id)]

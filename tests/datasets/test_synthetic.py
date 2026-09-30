@@ -95,7 +95,7 @@ def test_dataset_layout_and_calibration_passes():
             s.stream,
             duration_s=30,
             min_valid_fraction=0.8,
-            max_ear_iqr=0.05,
+            max_ear_rel_iqr=0.2,
             min_ear_baseline=0.15,
         )
         assert result.is_acceptable, (s.subject_id, s.session_id, result)

@@ -13,7 +13,7 @@ from drowsiness.landmarks.extractor import FrameLandmarks
 from drowsiness.landmarks.indices import GROUPS, LANDMARK_SUBSET
 from drowsiness.landmarks.table import frames_to_table
 
-CHECKS = dict(min_valid_fraction=0.8, max_ear_iqr=0.05, min_ear_baseline=0.15)
+CHECKS = dict(min_valid_fraction=0.8, max_ear_rel_iqr=0.2, min_ear_baseline=0.15)
 FPS = 10.0
 
 

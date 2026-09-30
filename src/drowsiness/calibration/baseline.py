@@ -40,6 +40,8 @@ class CalibrationResult:
         ear_baseline: Median EAR over valid frames (None if there were none).
         mar_baseline: Median MAR over valid frames (None if there were none).
         ear_iqr: Interquartile range of EAR over valid frames (None if none).
+        ear_rel_iqr: ``ear_iqr / ear_baseline``, the spread relative to the
+            driver's own eye size (None if no valid frames).
         valid_frames: Frames with both EAR and MAR measured.
         total_frames: Frames in the calibration window.
         rejection_reasons: Why the calibration was rejected; empty if accepted.
@@ -48,6 +50,7 @@ class CalibrationResult:
     ear_baseline: float | None
     mar_baseline: float | None
     ear_iqr: float | None
+    ear_rel_iqr: float | None
     valid_frames: int
     total_frames: int
     rejection_reasons: tuple[str, ...]
@@ -75,6 +78,7 @@ class CalibrationResult:
             "ear_baseline": self.ear_baseline,
             "mar_baseline": self.mar_baseline,
             "ear_iqr": self.ear_iqr,
+            "ear_rel_iqr": self.ear_rel_iqr,
             "valid_frames": self.valid_frames,
             "total_frames": self.total_frames,
             "valid_fraction": self.valid_fraction,
@@ -88,7 +92,7 @@ def compute_baseline(
     mar_stream: np.ndarray,
     *,
     min_valid_fraction: float,
-    max_ear_iqr: float,
+    max_ear_rel_iqr: float,
     min_ear_baseline: float,
 ) -> CalibrationResult:
     """Compute a driver's baseline from a calibration window and vet it.
@@ -100,8 +104,11 @@ def compute_baseline(
 
     - at least one valid frame (``no_valid_frames``);
     - valid fraction >= ``min_valid_fraction`` (``too_few_valid_frames``);
-    - EAR IQR <= ``max_ear_iqr``, i.e. a stable open-eye reading, not head
-      movement or looking away (``ear_spread_too_wide``);
+    - EAR IQR / median EAR <= ``max_ear_rel_iqr``, i.e. a stable open-eye
+      reading, not head movement, talking or looking away. The spread is
+      relative to the driver's own baseline so people with narrower eyes
+      (smaller EAR, smaller absolute spread) are judged alike
+      (``ear_spread_too_wide``);
     - median EAR >= ``min_ear_baseline``, i.e. eyes actually open
       (``ear_baseline_too_low``).
 
@@ -109,7 +116,7 @@ def compute_baseline(
         ear_stream: Per-frame EAR over the calibration window.
         mar_stream: Per-frame MAR aligned with ``ear_stream``.
         min_valid_fraction: Minimum fraction of frames with a face.
-        max_ear_iqr: Maximum allowed EAR interquartile range.
+        max_ear_rel_iqr: Maximum allowed EAR IQR relative to the median.
         min_ear_baseline: Minimum allowed median EAR.
 
     Raises:
@@ -130,6 +137,7 @@ def compute_baseline(
             ear_baseline=None,
             mar_baseline=None,
             ear_iqr=None,
+            ear_rel_iqr=None,
             valid_frames=0,
             total_frames=ear.size,
             rejection_reasons=(NO_VALID_FRAMES,),
@@ -139,11 +147,12 @@ def compute_baseline(
     ear_baseline = float(np.median(ear_valid))
     q25, q75 = np.percentile(ear_valid, [25, 75])
     ear_iqr = float(q75 - q25)
+    ear_rel_iqr = ear_iqr / ear_baseline if ear_baseline > 0 else float("inf")
 
     reasons = []
     if n_valid / ear.size < min_valid_fraction:
         reasons.append(TOO_FEW_VALID_FRAMES)
-    if ear_iqr > max_ear_iqr:
+    if ear_rel_iqr > max_ear_rel_iqr:
         reasons.append(EAR_SPREAD_TOO_WIDE)
     if ear_baseline < min_ear_baseline:
         reasons.append(EAR_BASELINE_TOO_LOW)
@@ -152,6 +161,7 @@ def compute_baseline(
         ear_baseline=ear_baseline,
         mar_baseline=float(np.median(mar[valid])),
         ear_iqr=ear_iqr,
+        ear_rel_iqr=ear_rel_iqr,
         valid_frames=n_valid,
         total_frames=ear.size,
         rejection_reasons=tuple(reasons),
@@ -182,7 +192,7 @@ def calibrate_stream(
     *,
     duration_s: float,
     min_valid_fraction: float,
-    max_ear_iqr: float,
+    max_ear_rel_iqr: float,
     min_ear_baseline: float,
 ) -> CalibrationResult:
     """Calibrate on the first ``duration_s`` seconds of a per-frame feature stream.
@@ -196,7 +206,7 @@ def calibrate_stream(
             ``ear``, ``mar``).
         duration_s: Calibration window length.
         min_valid_fraction: See :func:`compute_baseline`.
-        max_ear_iqr: See :func:`compute_baseline`.
+        max_ear_rel_iqr: See :func:`compute_baseline`.
         min_ear_baseline: See :func:`compute_baseline`.
 
     Raises:
@@ -212,7 +222,7 @@ def calibrate_stream(
         np.where(detected, window["ear"].to_numpy(dtype=np.float64), np.nan),
         np.where(detected, window["mar"].to_numpy(dtype=np.float64), np.nan),
         min_valid_fraction=min_valid_fraction,
-        max_ear_iqr=max_ear_iqr,
+        max_ear_rel_iqr=max_ear_rel_iqr,
         min_ear_baseline=min_ear_baseline,
     )
     if t.max() < end_ms:  # the stream ran out before the window did

@@ -27,7 +27,7 @@ class LiveCalibrator:
         *,
         duration_s: float,
         min_valid_fraction: float,
-        max_ear_iqr: float,
+        max_ear_rel_iqr: float,
         min_ear_baseline: float,
     ) -> None:
         """Create a calibrator with the Phase 3 acceptance thresholds."""
@@ -36,7 +36,7 @@ class LiveCalibrator:
         self.duration_ms = duration_s * 1000.0
         self._checks = {
             "min_valid_fraction": min_valid_fraction,
-            "max_ear_iqr": max_ear_iqr,
+            "max_ear_rel_iqr": max_ear_rel_iqr,
             "min_ear_baseline": min_ear_baseline,
         }
         self._ear: list[float] = []
@@ -51,7 +51,7 @@ class LiveCalibrator:
         return cls(
             duration_s=section["duration_s"],
             min_valid_fraction=section["min_valid_fraction"],
-            max_ear_iqr=section["max_ear_iqr"],
+            max_ear_rel_iqr=section["max_ear_rel_iqr"],
             min_ear_baseline=section["min_ear_baseline"],
         )
 

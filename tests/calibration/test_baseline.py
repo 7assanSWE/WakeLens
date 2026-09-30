@@ -18,7 +18,7 @@ from drowsiness.calibration.baseline import (
 
 NAN = np.nan
 FRAMES = 900  # 30 s at 30 fps
-CHECKS = dict(min_valid_fraction=0.8, max_ear_iqr=0.05, min_ear_baseline=0.15)
+CHECKS = dict(min_valid_fraction=0.8, max_ear_rel_iqr=0.2, min_ear_baseline=0.15)
 
 
 def clean_ear() -> np.ndarray:
@@ -49,6 +49,7 @@ def test_clean_stream_is_accepted_with_hand_checked_baseline():
     assert result.rejection_reasons == ()
     assert result.ear_baseline == pytest.approx(0.30)
     assert result.ear_iqr == pytest.approx(0.02)
+    assert result.ear_rel_iqr == pytest.approx(0.02 / 0.30)
     assert result.mar_baseline == pytest.approx(0.05)
     assert (result.valid_frames, result.total_frames) == (900, 900)
 
@@ -88,6 +89,7 @@ def test_wide_ear_spread_from_head_movement_is_rejected():
     assert not result.is_acceptable
     assert result.rejection_reasons == (EAR_SPREAD_TOO_WIDE,)
     assert result.ear_iqr == pytest.approx(0.125)
+    assert result.ear_rel_iqr == pytest.approx(0.125 / 0.275)  # 0.45 > 0.2
     assert result.ear_baseline == pytest.approx(0.275)
 
 
@@ -99,6 +101,7 @@ def test_all_missing_is_rejected():
     assert result.ear_baseline is None
     assert result.mar_baseline is None
     assert result.ear_iqr is None
+    assert result.ear_rel_iqr is None
     assert (result.valid_frames, result.total_frames) == (0, 900)
 
 
@@ -112,8 +115,21 @@ def test_eyes_closed_during_calibration_is_rejected():
 # --- details ---------------------------------------------------------------
 
 
+def test_spread_is_judged_relative_to_the_drivers_own_eyes():
+    # Same relative jitter (+-3%) on a wide-eyed and a narrow-eyed driver:
+    # absolute IQRs differ (0.018 vs 0.009) but the verdict must not.
+    for baseline in (0.30, 0.15):
+        ear = baseline * np.tile([0.97, 1.0, 1.03], FRAMES // 3)
+        result = compute_baseline(
+            ear, clean_mar(), **{**CHECKS, "min_ear_baseline": 0.1}
+        )
+        assert result.ear_rel_iqr == pytest.approx(0.06)
+        assert result.is_acceptable
+
+
 def test_every_failed_check_is_reported():
-    ear, mar = drop_frames(np.linspace(0.15, 0.40, FRAMES), clean_mar(), 0.5)
+    # second half of 0.05..0.60: IQR 0.1375, median 0.4625 -> relative 0.30
+    ear, mar = drop_frames(np.linspace(0.05, 0.60, FRAMES), clean_mar(), 0.5)
     result = compute_baseline(ear, mar, **CHECKS)
     assert result.rejection_reasons == (TOO_FEW_VALID_FRAMES, EAR_SPREAD_TOO_WIDE)
 
@@ -159,7 +175,7 @@ def test_to_dict_includes_derived_fields():
 
 
 def test_valid_fraction_of_empty_result_is_zero():
-    result = CalibrationResult(None, None, None, 0, 0, (NO_VALID_FRAMES,))
+    result = CalibrationResult(None, None, None, None, 0, 0, (NO_VALID_FRAMES,))
     assert result.valid_fraction == 0.0
 
 
@@ -237,7 +253,7 @@ def test_calibrate_stream_rejects_empty_stream():
 
 def test_normalize_stream_adds_calibrated_columns():
     stream = feature_stream([0.30, 0.15, NAN], mar=np.array([0.05, 0.65, NAN]))
-    result = CalibrationResult(0.30, 0.05, 0.01, 300, 300, ())
+    result = CalibrationResult(0.30, 0.05, 0.01, 0.033, 300, 300, ())
 
     out = normalize_stream(stream, result)
 
@@ -248,6 +264,8 @@ def test_normalize_stream_adds_calibrated_columns():
 
 
 def test_normalize_stream_refuses_rejected_calibration():
-    rejected = CalibrationResult(0.30, 0.05, 0.2, 300, 300, (EAR_SPREAD_TOO_WIDE,))
+    rejected = CalibrationResult(
+        0.30, 0.05, 0.2, 0.67, 300, 300, (EAR_SPREAD_TOO_WIDE,)
+    )
     with pytest.raises(CalibrationError, match=EAR_SPREAD_TOO_WIDE):
         normalize_stream(feature_stream([0.3]), rejected)
