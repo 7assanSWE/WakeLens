@@ -102,6 +102,7 @@ class RealtimePipeline:
 
         self.phase = CALIBRATING
         self.calibration: CalibrationResult | None = None
+        self._calibration_start_ms: int | None = None
         self._buffer: deque[dict[str, Any]] = deque(maxlen=self.window_frames)
         self._running_frames = 0
         self._last: dict[str, float] | None = None
@@ -133,8 +134,12 @@ class RealtimePipeline:
         )
 
     def restart_calibration(self, calibrator: LiveCalibrator) -> None:
-        """Start calibrating again after a rejection (e.g. operator retry)."""
+        """Start calibrating again after a rejection (e.g. operator retry).
+
+        The new calibration window starts at the next processed frame.
+        """
         self.calibrator = calibrator
+        self._calibration_start_ms = None
         self.phase = CALIBRATING
 
     def _features(
@@ -164,7 +169,10 @@ class RealtimePipeline:
             result.latency_ms = latency
             return result
         if self.phase == CALIBRATING:
-            if self.calibrator.add(t_ms, landmarks):
+            if self._calibration_start_ms is None:
+                self._calibration_start_ms = t_ms
+            # The calibrator's window is measured from where calibration began.
+            if self.calibrator.add(t_ms - self._calibration_start_ms, landmarks):
                 self.calibration = self.calibrator.result()
                 self.phase = (
                     RUNNING if self.calibration.is_acceptable else CALIBRATION_FAILED

@@ -173,7 +173,9 @@ def test_long_eye_closure_raises_the_alarm_without_waiting_for_a_window():
 
 
 def test_rejected_calibration_waits_for_a_retry():
-    frames = [None] * 40 + session(80)[40:]
+    frames = [None] * 40 + [
+        face(i, 0.6) for i in range(40, 80)
+    ]  # no face, then open eyes
     pipeline = make_pipeline(frames)
     results = run(pipeline, 35)
     assert results[30].phase == CALIBRATING and results[30].calibration is not None
@@ -183,6 +185,14 @@ def test_rejected_calibration_waits_for_a_retry():
 
     pipeline.restart_calibration(LiveCalibrator(duration_s=CAL_S, **CHECKS))
     assert pipeline.phase == CALIBRATING
+    dummy = np.zeros((2, 2, 3), np.uint8)
+    later = [pipeline.process(dummy, i) for i in range(40, 80)]
+    # The retry gets a full 3 s window from frame 40, so it completes at frame 70
+    # (not immediately, although video time is already past 3 s).
+    assert all(r.phase == CALIBRATING for r in later[:30])
+    assert later[30].phase == RUNNING
+    assert later[30].calibration.is_acceptable
+    assert later[30].calibration.total_frames == 30
 
 
 def test_latency_is_reported_per_stage():
