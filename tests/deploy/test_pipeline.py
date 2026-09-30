@@ -223,3 +223,27 @@ def test_invalid_window_settings_raise():
             max_blink_s=0.5,
             max_gap_frames=3,
         )
+
+
+class SequenceSpy:
+    """A sequence model: receives the raw window buffer, not statistics."""
+
+    needs_sequence = True
+
+    def __init__(self):
+        self.calls = []
+
+    def predict_frames(self, frames, fps):
+        self.calls.append((len(frames), fps, set(frames.columns)))
+        return 0.1
+
+
+def test_sequence_models_receive_the_raw_window():
+    spy = SequenceSpy()
+    results = run(make_pipeline(session(150), model=spy), 150)
+
+    assert len(spy.calls) == 5  # same scoring schedule as statistics models
+    n_frames, fps, columns = spy.calls[0]
+    assert n_frames == round(WINDOW_S * FPS) and fps == FPS
+    assert {"ear_norm", "mar_delta", "yaw", "pitch", "roll"} <= columns
+    assert {r.score for r in results if r.score is not None} == {0.1}

@@ -7,8 +7,10 @@ until addressed, as does an export newer than its check.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from drowsiness.config import require, resolve_path
@@ -17,6 +19,7 @@ from drowsiness.embedded.export import (
     exported_model_path,
     quantization_check_path,
 )
+from drowsiness.embedded.sequence_export import ExportedSequenceModel
 from drowsiness.models.base import WindowClassifier
 from drowsiness.models.ladder import choose_best_model, load_trained_model
 
@@ -54,18 +57,29 @@ def load_deploy_model(
     if source not in SOURCES:
         raise ValueError(f"Unknown model source {source!r}; choose from {SOURCES}")
     if source == "trained":
+        if name == "temporal_cnn":
+            raise ValueError("The temporal network runs from its export only")
         return load_trained_model(config, dataset, name)
 
+    comparison_path = (
+        resolve_path(require(config, "paths.reports_dir"))
+        / dataset
+        / "baseline_comparison.csv"
+    )
+    if not comparison_path.is_file():
+        raise FileNotFoundError(f"{comparison_path} not found; run run_train.py first")
+    comparison = pd.read_csv(comparison_path)
     if name is None:
-        comparison = (
-            resolve_path(require(config, "paths.reports_dir"))
-            / dataset
-            / "baseline_comparison.csv"
-        )
-        if not comparison.is_file():
-            raise FileNotFoundError(f"{comparison} not found; run run_train.py first")
-        name = choose_best_model(
-            pd.read_csv(comparison), require(config, "models.selection_metric")
+        name = choose_best_model(comparison, require(config, "models.selection_metric"))
+    rows = comparison[comparison["model"] == name]
+    if (
+        "deployable" in rows.columns
+        and len(rows)
+        and rows["deployable"].notna().all()
+        and not rows["deployable"].astype(bool).all()
+    ):
+        raise DeploymentBlocked(
+            f"{name} was not promoted (see model_decision.md); it may not be deployed"
         )
     model_path = exported_model_path(config, dataset, name)
     if not model_path.is_file():
@@ -91,4 +105,8 @@ def load_deploy_model(
             f"{model_path.name} is newer than {check_path.name}; re-run "
             "run_quantize_check.py"
         )
+    with np.load(model_path, allow_pickle=False) as data:
+        kind = json.loads(str(data["meta"]))["kind"]
+    if kind == "temporal_cnn":
+        return name, ExportedSequenceModel.load(model_path)
     return name, ExportedModel.load(model_path)

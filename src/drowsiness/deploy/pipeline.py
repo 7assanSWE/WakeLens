@@ -211,12 +211,17 @@ class RealtimePipeline:
         tic = time.perf_counter()
         n = self._running_frames
         if n >= self.window_frames and (n - self.window_frames) % self.step_frames == 0:
-            stats = window_stats(
-                pd.DataFrame(list(self._buffer)),
-                closed_threshold=self.closed_threshold,
-                max_blink_s=self.max_blink_s,
-            )
-            result.score = float(self.model.predict(stats))
+            buffer = pd.DataFrame(list(self._buffer))
+            if getattr(self.model, "needs_sequence", False):
+                # Sequence models (the temporal CNN) read the raw window.
+                result.score = float(self.model.predict_frames(buffer, self.fps))
+            else:
+                stats = window_stats(
+                    buffer,
+                    closed_threshold=self.closed_threshold,
+                    max_blink_s=self.max_blink_s,
+                )
+                result.score = float(self.model.predict(stats))
         latency["classify"] = (time.perf_counter() - tic) * 1000
 
         tic = time.perf_counter()
