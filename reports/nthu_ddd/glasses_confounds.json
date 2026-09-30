@@ -1,0 +1,30 @@
+{
+  "model": "logistic_regression",
+  "split": "test",
+  "condition": "glasses",
+  "per_condition": {
+    "no": {
+      "windows": 33,
+      "subjects": 1,
+      "subject_ids": [
+        "001"
+      ],
+      "drowsy_rate": 0.7878787878787878
+    },
+    "yes": {
+      "windows": 33,
+      "subjects": 1,
+      "subject_ids": [
+        "001"
+      ],
+      "drowsy_rate": 0.6666666666666666
+    }
+  },
+  "shared_subjects": [
+    "001"
+  ],
+  "drowsy_rate_gap": 0.12121212121212122,
+  "warnings": [
+    "drowsy rate differs by 0.12 across glasses values: compare threshold-free metrics (ROC-AUC) or recall/specificity, not accuracy alone"
+  ]
+}

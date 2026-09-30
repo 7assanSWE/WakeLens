@@ -1,0 +1,22 @@
+{
+  "model": "logistic_regression",
+  "split": "test",
+  "condition": "lighting",
+  "per_condition": {
+    "day": {
+      "windows": 66,
+      "subjects": 1,
+      "subject_ids": [
+        "001"
+      ],
+      "drowsy_rate": 0.7272727272727273
+    }
+  },
+  "shared_subjects": [
+    "001"
+  ],
+  "drowsy_rate_gap": 0.0,
+  "warnings": [
+    "only one lighting value present; no comparison possible"
+  ]
+}
