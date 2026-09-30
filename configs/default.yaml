@@ -100,3 +100,12 @@ evaluation:
   target_metric: accuracy
   targets: { day: 0.75, night: 0.70 }
   max_drowsy_rate_gap: 0.1 # warn when conditions differ more than this in drowsy rate
+
+deploy: # real-time pipeline (Phase 11): scripts/run_device.py
+  alert: # deterministic escalation, never a single raw model output
+    score_threshold: 0.5 # window score >= this counts as a drowsy window
+    windows_to_warn: 2 # consecutive drowsy windows before the first alert (WARNING)
+    windows_to_clear: 2 # consecutive non-drowsy windows to clear an alert
+    escalate_after_s: 10 # continued drowsiness this long after WARNING -> ALARM
+    eyes_closed_alarm_s: 2.0 # eyes closed this long -> immediate ALARM
+    alarm_min_s: 3.0 # an eyes-closed ALARM lasts at least this long
