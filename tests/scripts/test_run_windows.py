@@ -146,3 +146,46 @@ def test_no_feature_tables_raises(dataset, tmp_path):
     dataset["config"].write_text(yaml.safe_dump(config), encoding="utf-8")
     with pytest.raises(FileNotFoundError, match="features.parquet"):
         run(dataset)
+
+
+def test_reference_calibration_uses_the_alert_recording(dataset, tmp_path):
+    # s03 is droopy-eyed from the first frame of "drowsy" (EAR 0.15) and alert
+    # in "alert" (EAR 0.3). Self-calibration would call 0.15 normal.
+    write_session(dataset["root"], "s03", "alert", 40, ear=0.3)
+    write_session(dataset["root"], "s03", "drowsy", 40, ear=0.15)
+    with dataset["labels"].open("a", encoding="utf-8") as f:
+        f.write("s03,alert,0,40000,0\ns03,drowsy,0,40000,1\n")
+    with dataset["sessions"].open("a", encoding="utf-8") as f:
+        f.write("s03,alert,day\ns03,drowsy,day\n")
+    calibration = tmp_path / "calibration.csv"
+    calibration.write_text(
+        "subject_id,session_id,calibration_session_id\n"
+        "s03,alert,alert\ns03,drowsy,alert\n",
+        encoding="utf-8",
+    )
+
+    out = run(dataset, "--calibration", str(calibration))
+    table = pd.read_parquet(out)
+    meta = json.loads(out.with_name("windows.meta.json").read_text(encoding="utf-8"))
+
+    drowsy = table[(table.subject_id == "s03") & (table.session_id == "drowsy")]
+    # Reference-calibrated: windowed from 0 s -> (400 - 100) / 50 + 1 = 7 windows
+    assert len(drowsy) == 7
+    assert drowsy["start_frame"].min() == 0
+    assert drowsy["ear_norm_mean"].to_numpy() == pytest.approx(0.5)  # 0.15 / 0.3
+    assert (drowsy["perclos"] == 1.0).all()
+    # The alert session calibrates on itself: its first 30 s are not windowed.
+    alert = table[(table.subject_id == "s03") & (table.session_id == "alert")]
+    assert alert["start_frame"].min() == 300
+    assert meta["sessions"]["s03/drowsy"]["calibration_session"] == "alert"
+    assert meta["sessions"]["s01/a"]["calibration_session"] == "a"  # unmapped
+
+
+def test_missing_reference_session_raises(dataset, tmp_path):
+    calibration = tmp_path / "calibration.csv"
+    calibration.write_text(
+        "subject_id,session_id,calibration_session_id\ns01,a,ghost\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(FileNotFoundError, match="s01/ghost"):
+        run(dataset, "--calibration", str(calibration))

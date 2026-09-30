@@ -1,10 +1,12 @@
 """Build the windowed, labeled training table for a dataset.
 
 For every ``<processed_dir>/<dataset>/<subject>/<session>.features.parquet``:
-calibrate on the first ``calibration.duration_s`` seconds (sessions whose
+calibrate on the first ``calibration.duration_s`` seconds of the session, or
+of its reference session if ``calibration.csv`` maps one (sessions whose
 calibration is rejected are skipped and reported), normalize, attach frame
-labels and session condition tags, and cut windows after the calibration
-period. Writes ``<processed_dir>/<dataset>/windows.parquet`` and a
+labels and session condition tags, and cut windows (after the calibration
+period when a session calibrates on itself, from the start otherwise).
+Writes ``<processed_dir>/<dataset>/windows.parquet`` and a
 ``windows.meta.json`` report.
 
 Usage:
@@ -22,11 +24,16 @@ from typing import Any
 
 import pandas as pd
 
-from drowsiness.calibration.baseline import calibrate_stream, normalize_stream
+from drowsiness.calibration.baseline import (
+    CalibrationResult,
+    calibrate_stream,
+    normalize_stream,
+)
 from drowsiness.config import load_config, require, resolve_path
 from drowsiness.windowing.labels import (
     SESSION_KEY,
     frame_labels,
+    load_calibration_map,
     load_label_intervals,
     load_sessions,
 )
@@ -48,6 +55,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--sessions",
         type=Path,
         help="sessions.csv (default: datasets.<name>.sessions_path, if set)",
+    )
+    parser.add_argument(
+        "--calibration",
+        type=Path,
+        help="calibration.csv (default: datasets.<name>.calibration_path, if set)",
     )
     parser.add_argument(
         "--config", type=Path, help="Config YAML (default: configs/default.yaml)"
@@ -116,9 +128,34 @@ def main(argv: list[str] | None = None) -> Path:
         sessions = load_sessions(sessions_path)
     condition_columns = [c for c in sessions.columns if c not in SESSION_KEY]
 
+    calibration_path = dataset_file(
+        config, args.dataset, "calibration_path", args.calibration
+    )
+    calibration_map = (
+        load_calibration_map(calibration_path) if calibration_path is not None else {}
+    )
+
     calibration = require(config, "calibration")
     closed_threshold = require(config, "features.ear_norm_closed_threshold")
     min_valid = require(config, "windowing.min_valid_fraction")
+
+    cache: dict[tuple[str, str], CalibrationResult] = {}
+
+    def calibrate(subject_id: str, session_id: str, path: Path) -> CalibrationResult:
+        if (subject_id, session_id) not in cache:
+            if not path.is_file():
+                raise FileNotFoundError(
+                    f"Calibration session {subject_id}/{session_id} has no "
+                    f"feature table ({path})"
+                )
+            cache[(subject_id, session_id)] = calibrate_stream(
+                pd.read_parquet(path),
+                duration_s=calibration["duration_s"],
+                min_valid_fraction=calibration["min_valid_fraction"],
+                max_ear_iqr=calibration["max_ear_iqr"],
+                min_ear_baseline=calibration["min_ear_baseline"],
+            )
+        return cache[(subject_id, session_id)]
 
     all_windows = []
     report: dict[str, Any] = {"sessions": {}}
@@ -128,14 +165,17 @@ def main(argv: list[str] | None = None) -> Path:
         landmark_meta = json.loads(
             path.with_name(f"{session_id}.meta.json").read_text(encoding="utf-8")
         )
-        result = calibrate_stream(
-            stream,
-            duration_s=calibration["duration_s"],
-            min_valid_fraction=calibration["min_valid_fraction"],
-            max_ear_iqr=calibration["max_ear_iqr"],
-            min_ear_baseline=calibration["min_ear_baseline"],
+        # Calibrate on a reference recording if one is mapped, else on this
+        # session's own first seconds (which are then not windowed).
+        reference = calibration_map.get((subject_id, session_id), session_id)
+        result = calibrate(
+            subject_id, reference, path.with_name(f"{reference}{FEATURES_SUFFIX}")
         )
-        entry: dict[str, Any] = {"calibration": result.to_dict()}
+        start_s = calibration["duration_s"] if reference == session_id else 0.0
+        entry: dict[str, Any] = {
+            "calibration_session": reference,
+            "calibration": result.to_dict(),
+        }
         report["sessions"][key] = entry
         if not result.is_acceptable:
             logger.warning(
@@ -177,7 +217,7 @@ def main(argv: list[str] | None = None) -> Path:
             fps=landmark_meta["fps"],
             closed_threshold=closed_threshold,
             max_blink_s=require(config, "features.blink_max_s"),
-            start_s=calibration["duration_s"],
+            start_s=start_s,
             condition_columns=condition_columns,
             label_min_fraction=require(config, "windowing.label_min_fraction"),
         )
