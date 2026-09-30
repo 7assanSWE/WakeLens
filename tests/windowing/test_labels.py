@@ -4,11 +4,39 @@ import pytest
 
 from drowsiness.windowing.labels import (
     frame_labels,
+    load_calibration_map,
     load_label_intervals,
     load_sessions,
 )
 
 NAN = np.nan
+
+
+def test_load_calibration_map(tmp_path):
+    path = tmp_path / "calibration.csv"
+    path.write_text(
+        "subject_id,session_id,calibration_session_id\n"
+        "001,glasses_yawning,glasses_alert\n"
+        "001,glasses_alert,glasses_alert\n",
+        encoding="utf-8",
+    )
+    assert load_calibration_map(path) == {
+        ("001", "glasses_yawning"): "glasses_alert",
+        ("001", "glasses_alert"): "glasses_alert",
+    }
+
+
+def test_calibration_map_rejects_duplicates_and_missing_columns(tmp_path):
+    dup = tmp_path / "dup.csv"
+    dup.write_text(
+        "subject_id,session_id,calibration_session_id\n1,a,b\n1,a,c\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="listed twice"):
+        load_calibration_map(dup)
+    bad = tmp_path / "bad.csv"
+    bad.write_text("subject_id,session_id\n1,a\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="missing columns"):
+        load_calibration_map(bad)
 
 
 def write(tmp_path, name: str, text: str):

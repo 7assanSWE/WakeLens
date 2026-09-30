@@ -11,6 +11,11 @@ from the dataset's native annotations):
 ``sessions.csv`` - one row per session:
     ``subject_id, session_id`` plus any condition-tag columns
     (e.g. ``lighting``, ``glasses``), copied into every window.
+
+``calibration.csv`` (optional) - which session calibrates which:
+    ``subject_id, session_id, calibration_session_id``. A session listed
+    here is normalized against the first seconds of another recording of
+    the same subject (e.g. an all-alert one) instead of its own start.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ LABEL_COLUMNS: tuple[str, ...] = (
     "label",
 )
 SESSION_KEY: tuple[str, ...] = ("subject_id", "session_id")
+CALIBRATION_COLUMNS: tuple[str, ...] = (*SESSION_KEY, "calibration_session_id")
 
 
 def _read_csv(path: str | Path, required: tuple[str, ...]) -> pd.DataFrame:
@@ -71,6 +77,23 @@ def load_sessions(path: str | Path) -> pd.DataFrame:
     if duplicated.any():
         raise ValueError(f"{path}: duplicate sessions:\n{table[duplicated]}")
     return table
+
+
+def load_calibration_map(path: str | Path) -> dict[tuple[str, str], str]:
+    """Load a ``calibration.csv`` as ``{(subject, session): calibration session}``.
+
+    Raises:
+        FileNotFoundError: If the file does not exist.
+        ValueError: On missing columns or a session listed twice.
+    """
+    table = _read_csv(path, CALIBRATION_COLUMNS).astype({"calibration_session_id": str})
+    duplicated = table.duplicated(list(SESSION_KEY), keep=False)
+    if duplicated.any():
+        raise ValueError(f"{path}: sessions listed twice:\n{table[duplicated]}")
+    return {
+        (row.subject_id, row.session_id): row.calibration_session_id
+        for row in table.itertuples(index=False)
+    }
 
 
 def frame_labels(timestamps_ms: np.ndarray, intervals: pd.DataFrame) -> np.ndarray:
