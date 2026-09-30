@@ -160,6 +160,7 @@ def test_replay_run_is_tagged(setup, tmp_path):
     summary = json.loads((log_dir / "summary.json").read_text(encoding="utf-8"))
     assert summary["source"] == "replay:session"
     assert summary["tag"] == "soak"
+    assert (summary["fps"], summary["window_s"]) == (20.0, 2)
     assert summary["conditions"] == {"lighting": "day"}
     assert summary["frames"] == 60  # no fps probe consumes replay frames
     assert summary["stop_reason"] == "camera returned no frame"

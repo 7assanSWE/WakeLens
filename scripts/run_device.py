@@ -149,6 +149,7 @@ def main(argv: list[str] | None = None) -> Path:
         camera = open_camera(camera_index)
     outputs = build_outputs(config, sound=not args.no_sound, gpio=args.gpio)
     log = SessionLog()
+    fps: float | None = None
     try:
         fps = (
             args.replay_fps
@@ -198,6 +199,8 @@ def main(argv: list[str] | None = None) -> Path:
                 "source": source,
                 "tag": args.tag,
                 "conditions": conditions,
+                "fps": fps,
+                "window_s": require(config, "windowing.window_s"),
             },
         )
     return log_dir
