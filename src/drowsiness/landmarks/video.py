@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -74,6 +75,62 @@ def frame_timestamp_ms(frame_index: int, fps: float) -> int:
     return round(frame_index * 1000.0 / fps)
 
 
+def _run_frames(
+    frames: Iterable[np.ndarray],
+    extractor: FrameExtractor,
+    *,
+    source: str,
+    fps: float,
+    reported: int,
+    warn_failure_rate: float,
+) -> tuple[pd.DataFrame, ExtractionStats]:
+    """Extract every frame of an ordered stream and summarize the result."""
+    detected: list[FrameLandmarks] = []
+    index = 0
+    for frame in frames:
+        result = extractor.extract_frame(
+            frame, timestamp_ms=frame_timestamp_ms(index, fps), frame_index=index
+        )
+        if result is not None:
+            detected.append(result)
+        index += 1
+    if index == 0:
+        raise ValueError(f"No frames could be decoded from {source}")
+
+    stats = ExtractionStats(
+        video_path=source,
+        fps=fps,
+        decoded_frames=index,
+        detected_frames=len(detected),
+        reported_frame_count=reported,
+    )
+    name = Path(source).name
+    if reported > 0 and reported != index:
+        logger.warning(
+            "%s: container reports %d frames but %d were decoded "
+            "(truncated or corrupt file?)",
+            name,
+            reported,
+            index,
+        )
+    level = logging.WARNING if stats.failure_rate > warn_failure_rate else logging.INFO
+    logger.log(
+        level,
+        "%s: face detected in %d/%d frames (failure rate %.1f%%)",
+        name,
+        stats.detected_frames,
+        stats.decoded_frames,
+        100 * stats.failure_rate,
+    )
+    return frames_to_table(detected), stats
+
+
+def _check_fps(fps: float, source: object) -> float:
+    if not fps > 0 or fps > 1000:
+        raise ValueError(f"Unusable frame rate {fps} for {source}; pass fps explicitly")
+    return float(fps)
+
+
 def extract_video(
     video_path: str | Path,
     extractor: FrameExtractor,
@@ -109,55 +166,70 @@ def extract_video(
     capture = cv2.VideoCapture(str(video_path))
     if not capture.isOpened():
         raise ValueError(f"OpenCV could not open video: {video_path}")
-    try:
-        if fps is None:
-            fps = float(capture.get(cv2.CAP_PROP_FPS))
-        if not fps > 0 or fps > 1000:
-            raise ValueError(
-                f"Unusable frame rate {fps} for {video_path}; pass fps explicitly"
-            )
-        reported = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
 
-        frames: list[FrameLandmarks] = []
-        index = 0
+    def frames() -> Iterator[np.ndarray]:
         while True:
             ok, frame = capture.read()
             if not ok:
-                break
-            result = extractor.extract_frame(
-                frame, timestamp_ms=frame_timestamp_ms(index, fps), frame_index=index
-            )
-            if result is not None:
-                frames.append(result)
-            index += 1
+                return
+            yield frame
+
+    try:
+        fps = _check_fps(
+            float(capture.get(cv2.CAP_PROP_FPS)) if fps is None else fps, video_path
+        )
+        return _run_frames(
+            frames(),
+            extractor,
+            source=str(video_path),
+            fps=fps,
+            reported=int(capture.get(cv2.CAP_PROP_FRAME_COUNT)),
+            warn_failure_rate=warn_failure_rate,
+        )
     finally:
         capture.release()
 
-    if index == 0:
-        raise ValueError(f"No frames could be decoded from {video_path}")
 
-    stats = ExtractionStats(
-        video_path=str(video_path),
+def extract_image_sequence(
+    image_paths: Sequence[str | Path],
+    extractor: FrameExtractor,
+    *,
+    fps: float,
+    source: str,
+    warn_failure_rate: float = 0.2,
+) -> tuple[pd.DataFrame, ExtractionStats]:
+    """Extract landmarks from an ordered list of frame images.
+
+    Same output as :func:`extract_video`; frame ``i`` is ``image_paths[i]``
+    with timestamp ``frame_timestamp_ms(i, fps)``.
+
+    Args:
+        image_paths: Frame images in playback order.
+        extractor: Frame extractor (a fresh video-mode one per sequence).
+        fps: Frame rate the images were captured at.
+        source: Name recorded in the stats (e.g. the sequence list file).
+        warn_failure_rate: Log a warning above this detection-failure rate.
+
+    Raises:
+        ValueError: If the list is empty, the fps is unusable, or an image
+            cannot be decoded (a corrupt frame is never silently skipped).
+    """
+    fps = _check_fps(fps, source)
+    if not image_paths:
+        raise ValueError(f"No frames could be decoded from {source}")
+
+    def frames() -> Iterator[np.ndarray]:
+        for path in image_paths:
+            image = cv2.imread(str(path))
+            if image is None:
+                raise ValueError(f"Could not decode frame image {path}")
+            yield image
+
+    return _run_frames(
+        frames(),
+        extractor,
+        source=source,
         fps=fps,
-        decoded_frames=index,
-        detected_frames=len(frames),
-        reported_frame_count=reported,
+        reported=len(image_paths),
+        warn_failure_rate=warn_failure_rate,
     )
-    if reported > 0 and reported != index:
-        logger.warning(
-            "%s: container reports %d frames but %d were decoded "
-            "(truncated or corrupt file?)",
-            video_path.name,
-            reported,
-            index,
-        )
-    level = logging.WARNING if stats.failure_rate > warn_failure_rate else logging.INFO
-    logger.log(
-        level,
-        "%s: face detected in %d/%d frames (failure rate %.1f%%)",
-        video_path.name,
-        stats.detected_frames,
-        stats.decoded_frames,
-        100 * stats.failure_rate,
-    )
-    return frames_to_table(frames), stats
