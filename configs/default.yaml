@@ -123,3 +123,8 @@ deploy: # real-time pipeline (Phase 11): scripts/run_device.py
     mode: BOARD # physical header pin numbers
     warning_pin: 11
     alarm_pin: 13
+
+embedded: # Phase 10: scripts/run_export.py + run_quantize_check.py
+  dtype: float32 # parameter precision in the exported .npz ("quantization" for these models)
+  check_metrics: [accuracy, recall, specificity, f1, roc_auc]
+  max_metric_drop: 0.01 # an exported model may lose at most this much on any check metric
