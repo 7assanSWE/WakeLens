@@ -12,13 +12,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 from pathlib import Path
 
 from drowsiness.config import load_config, require
+from drowsiness.datasets.processing import save_landmarks
 from drowsiness.landmarks.extractor import LandmarkExtractor
-from drowsiness.landmarks.table import landmark_table_path, write_landmark_table
+from drowsiness.landmarks.table import landmark_table_path
 from drowsiness.landmarks.video import extract_video
 
 logger = logging.getLogger("run_extract")
@@ -55,7 +55,6 @@ def main(argv: list[str] | None = None) -> Path:
 
     session = args.session or args.video.stem
     out_path = landmark_table_path(config, args.dataset, args.subject, session)
-    meta_path = out_path.with_suffix(".meta.json")
     if out_path.exists() and not args.overwrite:
         raise FileExistsError(
             f"{out_path} already exists; pass --overwrite to replace it"
@@ -69,15 +68,15 @@ def main(argv: list[str] | None = None) -> Path:
             warn_failure_rate=require(config, "landmarks.warn_failure_rate"),
         )
 
-    write_landmark_table(table, out_path)
-    meta = {
-        "dataset": args.dataset,
-        "subject": args.subject,
-        "session": session,
-        "model_sha256": require(config, "landmarks.model_sha256"),
-        **stats.to_dict(),
-    }
-    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    save_landmarks(
+        table,
+        stats,
+        out_path,
+        dataset=args.dataset,
+        subject=args.subject,
+        session=session,
+        model_sha256=require(config, "landmarks.model_sha256"),
+    )
     logger.info("Wrote %d rows to %s", len(table), out_path)
     return out_path
 

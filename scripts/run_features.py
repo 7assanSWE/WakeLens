@@ -11,13 +11,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 from pathlib import Path
 
-from drowsiness.config import load_config, require
-from drowsiness.features.stream import compute_frame_features
-from drowsiness.landmarks.table import read_landmark_table
+from drowsiness.config import load_config
+from drowsiness.datasets.processing import (
+    compute_and_save_features,
+    features_path,
+)
 
 logger = logging.getLogger("run_features")
 
@@ -48,38 +49,12 @@ def main(argv: list[str] | None = None) -> Path:
     )
     config = load_config(args.config)
 
-    landmark_meta_path = args.landmarks.with_suffix(".meta.json")
-    if not landmark_meta_path.is_file():
-        raise FileNotFoundError(
-            f"Missing {landmark_meta_path}; it is written by run_extract.py "
-            "and holds the decoded frame count and fps"
-        )
-    landmark_meta = json.loads(landmark_meta_path.read_text(encoding="utf-8"))
-
-    out_path = args.landmarks.with_suffix(".features.parquet")
-    meta_path = args.landmarks.with_suffix(".features.meta.json")
+    out_path = features_path(args.landmarks)
     if out_path.exists() and not args.overwrite:
         raise FileExistsError(
             f"{out_path} already exists; pass --overwrite to replace it"
         )
-
-    closed_threshold = require(config, "features.ear_closed_threshold")
-    report = compute_frame_features(
-        read_landmark_table(args.landmarks),
-        decoded_frames=landmark_meta["decoded_frames"],
-        fps=landmark_meta["fps"],
-        max_gap_frames=require(config, "features.max_gap_frames"),
-        closed_threshold=closed_threshold,
-    )
-
-    report.stream.to_parquet(out_path, index=False)
-    meta = {
-        "source": args.landmarks.name,
-        "frames": len(report.stream),
-        "ear_closed_threshold": closed_threshold,
-        **report.summary(),
-    }
-    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    out_path, report = compute_and_save_features(args.landmarks, config)
 
     if report.low_confidence:
         logger.warning(
