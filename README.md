@@ -1,6 +1,24 @@
 # Driver Drowsiness Detector
 
-A camera-based driver drowsiness detector built for embedded deployment (Raspberry Pi). It
+## Quick start: run the detector on your laptop camera
+
+Everything is already trained on NTHU-DDD and exported. From the project folder:
+
+```bash
+python -m uv sync                                   # once: installs everything
+python -m uv run python scripts/check_device.py     # every line should say OK
+python -m uv run python scripts/run_device.py       # the live detector
+```
+
+Look straight ahead with eyes open for the first 30 s (calibration), then use it normally: the
+banner turns orange (WARNING) or red (ALARM) with beeps when you look drowsy or keep your eyes
+closed for 2 s. Press `q` to quit. On a fresh clone, retrain first:
+`download_models.py` → `prepare_nthu_ddd.py` → `extract_dataset.py` → `run_windows.py` →
+`run_train.py` → `run_export.py` → `run_quantize_check.py` (details below).
+
+---
+
+A camera-based driver drowsiness detector built for embedded deployment (NVIDIA Jetson). It
 extracts face landmarks with MediaPipe, computes eye/mouth/head-pose features (EAR, PERCLOS,
 closure duration, MAR, head pose, blink rate), normalizes them against a short per-driver
 calibration, aggregates them over sliding time windows, and classifies each window as alert or
@@ -16,8 +34,9 @@ it automatically if it is not installed.
 uv sync
 ```
 
-This creates `.venv/`, installs the `drowsiness` package in editable mode, and installs the dev
-tools (pytest, black, ruff).
+This creates `.venv/`, installs the `drowsiness` package in editable mode, the dev tools
+(pytest, black, ruff) and PyTorch for training the temporal network (`train` group). A device
+that only runs the detector can skip both: `uv sync --no-group train --no-group dev`.
 
 **Troubleshooting (Windows)**
 
@@ -189,13 +208,33 @@ development only).
 uv run python scripts/run_device.py --replay data/raw/nthu-ddd/sequences/001/glasses_sleepyCombination.txt --loop --duration-s 600 --no-preview --tag soak_replay
 ```
 
-**On the Jetson** — copy the repository with `configs/`, `data/models/face_landmarker.task`,
-`data/exported/<dataset>/`, `reports/<dataset>/baseline_comparison.csv` and
-`quantization_check.csv`; install numpy, OpenCV, pandas, PyYAML and MediaPipe for the board's
-Python; wire the alert outputs to the header pins in `deploy.gpio` (BOARD numbering: 11 warning,
-13 alarm, through a transistor/driver, never directly to a buzzer or motor); then run
-`run_device.py --gpio`. Which Python and MediaPipe build work depends on the Jetson model and
-JetPack version.
+**Temporal neural network** (Phase 7, PyTorch) — a small 1D-CNN on each window's raw frame
+sequence, trained and compared on the same split and validation windows as the ladder:
+
+```bash
+uv run python scripts/run_train_nn.py --dataset nthu_ddd
+```
+
+It adds a `temporal_cnn` row to `baseline_comparison.csv`, saves an INT8 numpy export (checked
+like the others) and writes `reports/<dataset>/model_decision.md`: the network is only promoted,
+and deployable, if it beats the best classical rung by `models.temporal_nn.promotion_margin`.
+On NTHU-DDD it was not promoted (validation ROC-AUC 0.860 vs 0.976).
+
+**On the Jetson** — the device needs no PyTorch, scikit-learn model files or training data:
+
+1. On the laptop, after training and exporting, commit or copy these to the board: the
+   repository (code, `configs/`, `pyproject.toml`, `uv.lock`), `data/models/face_landmarker.task`,
+   `data/exported/<dataset>/`, and `reports/<dataset>/` (the model choice and quantization
+   check). The data folders are gitignored, so copy them with `scp -r` or a USB stick.
+2. On the Jetson: install uv (`curl -LsSf https://astral.sh/uv/install.sh | sh`), then
+   `uv sync --no-group train --no-group dev` (uv fetches Python 3.11 if the system Python is
+   older). MediaPipe needs a Linux aarch64 wheel for your JetPack; on an original Jetson Nano
+   (JetPack 4, Ubuntu 18.04) it may not install, on Orin boards (JetPack 5/6) it should.
+3. `uv run python scripts/check_device.py --gpio`: every line must say OK.
+4. Wire the alert outputs to the header pins in `deploy.gpio` (BOARD numbering: 11 = warning,
+   13 = alarm) through a transistor or driver board, never directly to a buzzer or motor.
+5. `uv run python scripts/run_device.py --gpio --no-preview` (add `--duration-s 900` for the
+   Phase 11 check). Use `--no-preview` over SSH without a display.
 
 **Field tests** (Phase 12) — procedure in [data/field_test_procedure.md](data/field_test_procedure.md):
 
