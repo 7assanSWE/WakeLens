@@ -150,6 +150,25 @@ subject and scenario's all-alert `nonsleepyCombination` recording, on its most s
 (`calibration.reference_search_step_s`). The subset has 4 subjects and no night footage, so
 results rest on one validation and one test subject.
 
+**Live detector on your laptop camera** (Phase 11 pipeline; the same script runs on a Jetson):
+
+```bash
+uv run python scripts/run_device.py
+```
+
+1. **Calibration (first 30 s):** look straight ahead with eyes open and keep still. The banner says
+   CALIBRATING; if it is rejected (face not found, moving, eyes not open) it retries automatically.
+2. **Running:** every 5 s the last 30 s are scored by the best trained model
+   (`--model logistic_regression` etc. to choose; `--dataset` picks which training run). The banner
+   turns orange (WARNING) after 2 drowsy windows in a row, red (ALARM) if it continues 10 s, and red
+   at once if your eyes stay closed 2 s. Beeps accompany alerts (`--no-sound` to mute). Thresholds:
+   `deploy.alert` in the config.
+3. Press `q` to quit. Per-frame state and per-stage latency go to `reports/device/<timestamp>/`
+   (`frames.csv`, `summary.json`).
+
+Options: `--camera 1` for another camera, `--duration-s 600` to stop automatically, `--no-preview`
+for headless runs, `--gpio` to drive the Jetson header pins in `deploy.gpio` (warning / alarm).
+
 **Recording your own data** (Phase 9) — follow [data/collection_protocol.md](data/collection_protocol.md)
 (consent, setup, conditions, what to tell the subject):
 
