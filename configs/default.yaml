@@ -99,6 +99,19 @@ models:
     n_estimators: [200]
     max_depth: [3, 6]
     learning_rate: [0.1]
+  temporal_nn: # Phase 7: scripts/run_train_nn.py (PyTorch 1D-CNN on raw window sequences)
+    sample_hz: 10 # frames are average-pooled to about this rate
+    width: 16
+    dropout: 0.2
+    epochs: 60
+    patience: 15 # stop after this many epochs without a better validation ROC-AUC
+    lr: 0.001
+    weight_decay: 0.0001
+    batch_size: 32
+    export_dtype: int8 # post-training quantization of the device export
+    # Promote the network over the best classical rung only if it beats it on
+    # models.selection_metric (validation) by at least this margin.
+    promotion_margin: 0.02
 
 evaluation:
   threshold: 0.5 # score >= threshold -> predicted drowsy

@@ -150,3 +150,15 @@ def test_load_trained_model_picks_best_and_loads(tmp_path):
     assert isinstance(model, MajorityClassBaseline)
     with pytest.raises(FileNotFoundError, match="other"):
         load_trained_model(config, "ds", "other")
+
+
+def test_choose_best_model_skips_undeployable_rungs():
+    comparison = pd.DataFrame(
+        {
+            "rung": [3, 6],
+            "model": ["logistic_regression", "temporal_cnn"],
+            "roc_auc": [0.90, 0.95],
+            "deployable": [True, False],
+        }
+    )
+    assert choose_best_model(comparison, "roc_auc") == "logistic_regression"

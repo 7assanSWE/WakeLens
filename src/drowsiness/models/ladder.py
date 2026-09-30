@@ -121,6 +121,7 @@ def train_ladder(windows: pd.DataFrame, config: dict[str, Any]) -> LadderResult:
         {
             "rung": rung,
             "model": name,
+            "deployable": True,
             "params": json.dumps(models[name].params(), sort_keys=True),
             **sizes,
             **full_report(y_val, models[name].predict_scores(X_val), threshold),
@@ -133,14 +134,18 @@ def train_ladder(windows: pd.DataFrame, config: dict[str, Any]) -> LadderResult:
 
 
 def choose_best_model(comparison: pd.DataFrame, metric: str) -> str:
-    """Best rung by validation ``metric``; ties go to the lower (simpler) rung.
+    """Best deployable rung by validation ``metric``; ties go to the simpler rung.
+
+    If the table has a ``deployable`` column, rows marked False are skipped.
 
     Raises:
         ValueError: If no rung has a defined value for ``metric``.
     """
-    ranked = comparison.dropna(subset=[metric]).sort_values(
-        [metric, "rung"], ascending=[False, True]
-    )
+    candidates = comparison.dropna(subset=[metric])
+    if "deployable" in candidates.columns:
+        # Rungs a model decision rejected (e.g. an unpromoted network) never win.
+        candidates = candidates[candidates["deployable"].fillna(True).astype(bool)]
+    ranked = candidates.sort_values([metric, "rung"], ascending=[False, True])
     if ranked.empty:
         raise ValueError(f"No model has a defined validation {metric}")
     return str(ranked.iloc[0]["model"])
