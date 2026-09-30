@@ -1,0 +1,228 @@
+"""The real-time loop: frame in, alert level out.
+
+Per frame: landmarks (Phase 1) -> geometry features (Phase 2) -> live
+calibration for the first ``calibration.duration_s`` seconds (Phase 3),
+then normalization against it -> a rolling window of ``window_s`` seconds
+(Phase 4) -> every ``step_s`` seconds the window's statistics are scored by
+the model (Phase 6) -> the alert controller decides the alert level.
+
+Time is video time, ``frame_timestamp_ms(frame_index, fps)``, as in the
+offline pipeline, so a live session reproduces the offline windows exactly.
+One deliberate difference: offline, a missing-face gap is held only if the
+whole gap is short (it can see the gap's end); live, the last reading is
+held for the first ``max_gap_frames`` frames of any gap, then dropped.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from drowsiness.calibration.baseline import CalibrationResult
+from drowsiness.calibration.live import LiveCalibrator
+from drowsiness.deploy.alert import AlertController, AlertLevel
+from drowsiness.features.geometry import frame_features
+from drowsiness.landmarks.extractor import FrameLandmarks
+from drowsiness.landmarks.video import FrameExtractor, frame_timestamp_ms
+from drowsiness.models.base import WindowClassifier
+from drowsiness.windowing.windows import window_stats
+
+CALIBRATING = "calibrating"
+CALIBRATION_FAILED = "calibration_failed"
+RUNNING = "running"
+_ANGLES = ("yaw", "pitch", "roll")
+
+
+@dataclass
+class FrameResult:
+    """What happened on one frame.
+
+    Attributes:
+        frame_index: Index since the pipeline started.
+        t_ms: Video time of the frame.
+        phase: ``calibrating``, ``calibration_failed`` or ``running``.
+        face: Whether a face was detected.
+        ear_norm: Normalized EAR (NaN before calibration or without a
+            measurement).
+        closure_s: Running eye-closure duration (NaN without a measurement).
+        score: Model score if a window was scored on this frame, else None.
+        level: Alert level after this frame.
+        calibration: The calibration result, on the frame it completed.
+        latency_ms: Time spent per stage on this frame.
+    """
+
+    frame_index: int
+    t_ms: int
+    phase: str
+    face: bool
+    ear_norm: float = math.nan
+    closure_s: float = math.nan
+    score: float | None = None
+    level: AlertLevel = AlertLevel.NONE
+    calibration: CalibrationResult | None = None
+    latency_ms: dict[str, float] = field(default_factory=dict)
+
+
+class RealtimePipeline:
+    """Stateful per-frame processor for one driving session."""
+
+    def __init__(
+        self,
+        *,
+        extractor: FrameExtractor,
+        calibrator: LiveCalibrator,
+        model: WindowClassifier,
+        alert: AlertController,
+        fps: float,
+        window_s: float,
+        step_s: float,
+        closed_threshold: float,
+        max_blink_s: float,
+        max_gap_frames: int,
+    ) -> None:
+        """Wire the stages together (see the module docstring)."""
+        self.extractor = extractor
+        self.calibrator = calibrator
+        self.model = model
+        self.alert = alert
+        self.fps = fps
+        self.window_frames = round(window_s * fps)
+        self.step_frames = round(step_s * fps)
+        if self.window_frames < 2 or self.step_frames < 1:
+            raise ValueError("Window must span >= 2 frames and step >= 1 frame")
+        self.closed_threshold = closed_threshold
+        self.max_blink_s = max_blink_s
+        self.max_gap_frames = max_gap_frames
+
+        self.phase = CALIBRATING
+        self.calibration: CalibrationResult | None = None
+        self._buffer: deque[dict[str, Any]] = deque(maxlen=self.window_frames)
+        self._running_frames = 0
+        self._last: dict[str, float] | None = None
+        self._gap = 0
+        self._closure_start_ms: float | None = None
+
+    @classmethod
+    def from_config(
+        cls,
+        config: dict[str, Any],
+        *,
+        extractor: FrameExtractor,
+        model: WindowClassifier,
+        alert: AlertController,
+        fps: float,
+    ) -> RealtimePipeline:
+        """Build with the config's calibration, windowing and feature settings."""
+        return cls(
+            extractor=extractor,
+            calibrator=LiveCalibrator.from_config(config),
+            model=model,
+            alert=alert,
+            fps=fps,
+            window_s=config["windowing"]["window_s"],
+            step_s=config["windowing"]["step_s"],
+            closed_threshold=config["features"]["ear_norm_closed_threshold"],
+            max_blink_s=config["features"]["blink_max_s"],
+            max_gap_frames=config["features"]["max_gap_frames"],
+        )
+
+    def restart_calibration(self, calibrator: LiveCalibrator) -> None:
+        """Start calibrating again after a rejection (e.g. operator retry)."""
+        self.calibrator = calibrator
+        self.phase = CALIBRATING
+
+    def _features(
+        self, landmarks: FrameLandmarks | None
+    ) -> tuple[dict[str, float], bool, bool]:
+        """Geometry for this frame with the live gap policy: (values, face, held)."""
+        if landmarks is not None:
+            values = frame_features(landmarks)
+            self._last, self._gap = values, 0
+            return values, True, False
+        self._gap += 1
+        if self._last is not None and self._gap <= self.max_gap_frames:
+            return self._last, False, True
+        nan = dict.fromkeys(("ear", "ear_left", "ear_right", "mar", *_ANGLES), np.nan)
+        return nan, False, False
+
+    def process(self, frame: np.ndarray, frame_index: int) -> FrameResult:
+        """Run one frame through every stage."""
+        t_ms = frame_timestamp_ms(frame_index, self.fps)
+        tic = time.perf_counter()
+        landmarks = self.extractor.extract_frame(frame, t_ms, frame_index)
+        latency = {"landmarks": (time.perf_counter() - tic) * 1000}
+        result = FrameResult(frame_index, t_ms, self.phase, landmarks is not None)
+
+        if self.phase == CALIBRATION_FAILED:
+            result.level = self.alert.level
+            result.latency_ms = latency
+            return result
+        if self.phase == CALIBRATING:
+            if self.calibrator.add(t_ms, landmarks):
+                self.calibration = self.calibrator.result()
+                self.phase = (
+                    RUNNING if self.calibration.is_acceptable else CALIBRATION_FAILED
+                )
+                result.calibration = self.calibration
+            if self.phase != RUNNING:
+                result.latency_ms = latency
+                return result
+            result.phase = RUNNING  # this frame opens the running phase
+
+        tic = time.perf_counter()
+        values, face, held = self._features(landmarks)
+        ear_norm = values["ear"] / self.calibration.ear_baseline
+        if math.isnan(ear_norm):
+            closure_s, self._closure_start_ms = math.nan, None
+        elif ear_norm < self.closed_threshold:
+            if self._closure_start_ms is None:
+                self._closure_start_ms = t_ms
+            closure_s = (t_ms - self._closure_start_ms) / 1000.0
+        else:
+            closure_s, self._closure_start_ms = 0.0, None
+        self._buffer.append(
+            {
+                "timestamp_ms": t_ms,
+                "face_detected": face,
+                "held": held,
+                "ear_norm": ear_norm,
+                "mar_delta": values["mar"] - self.calibration.mar_baseline,
+                **{a: values[a] for a in _ANGLES},
+                "closure_norm_s": closure_s,
+            }
+        )
+        self._running_frames += 1
+        latency["features"] = (time.perf_counter() - tic) * 1000
+
+        tic = time.perf_counter()
+        n = self._running_frames
+        if n >= self.window_frames and (n - self.window_frames) % self.step_frames == 0:
+            stats = window_stats(
+                pd.DataFrame(list(self._buffer)),
+                closed_threshold=self.closed_threshold,
+                max_blink_s=self.max_blink_s,
+            )
+            result.score = float(self.model.predict(stats))
+        latency["classify"] = (time.perf_counter() - tic) * 1000
+
+        tic = time.perf_counter()
+        t_s = t_ms / 1000.0
+        self.alert.on_frame(t_s, closure_s)
+        if result.score is not None:
+            self.alert.on_window(
+                frame_timestamp_ms(frame_index + 1, self.fps) / 1000.0, result.score
+            )
+        latency["alert"] = (time.perf_counter() - tic) * 1000
+
+        result.face = face
+        result.ear_norm = ear_norm
+        result.closure_s = closure_s
+        result.level = self.alert.level
+        result.latency_ms = latency
+        return result
