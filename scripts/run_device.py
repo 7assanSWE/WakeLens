@@ -33,7 +33,6 @@ import logging
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 import cv2
 
@@ -45,13 +44,7 @@ from drowsiness.deploy import camera as camera_module
 from drowsiness.deploy.alert import AlertController, AlertPolicy
 from drowsiness.deploy.camera import ReplayCamera, read_frame_lists
 from drowsiness.deploy.model import SOURCES, load_deploy_model
-from drowsiness.deploy.outputs import (
-    AlertOutput,
-    GpioOutput,
-    LogOutput,
-    MultiOutput,
-    SoundOutput,
-)
+from drowsiness.deploy.outputs import build_outputs
 from drowsiness.deploy.pipeline import RealtimePipeline
 from drowsiness.deploy.session import (
     SessionLog,
@@ -116,22 +109,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def build_outputs(config: dict[str, Any], args: argparse.Namespace) -> MultiOutput:
-    """Log output always; sound unless --no-sound; GPIO with --gpio."""
-    outputs: list[AlertOutput] = [LogOutput()]
-    if not args.no_sound:
-        sound = config["deploy"]["sound"]
-        outputs.append(
-            SoundOutput(
-                warning_every_s=sound["warning_every_s"],
-                alarm_every_s=sound["alarm_every_s"],
-            )
-        )
-    if args.gpio:
-        outputs.append(GpioOutput(**config["deploy"]["gpio"]))
-    return MultiOutput(outputs)
-
-
 def main(argv: list[str] | None = None) -> Path:
     """Run the detector until q, the duration limit, or camera end; return the log dir.
 
@@ -170,7 +147,7 @@ def main(argv: list[str] | None = None) -> Path:
         camera = ReplayCamera(read_frame_lists(args.replay, frames_dir), loop=args.loop)
     else:
         camera = open_camera(camera_index)
-    outputs = build_outputs(config, args)
+    outputs = build_outputs(config, sound=not args.no_sound, gpio=args.gpio)
     log = SessionLog()
     try:
         fps = (

@@ -2,8 +2,15 @@ import logging
 
 import pytest
 
+from drowsiness.config import load_config
 from drowsiness.deploy.alert import AlertLevel
-from drowsiness.deploy.outputs import GpioOutput, LogOutput, MultiOutput, SoundOutput
+from drowsiness.deploy.outputs import (
+    GpioOutput,
+    LogOutput,
+    MultiOutput,
+    SoundOutput,
+    build_outputs,
+)
 
 N, W, A = AlertLevel.NONE, AlertLevel.WARNING, AlertLevel.ALARM
 
@@ -110,3 +117,11 @@ def test_multi_output_fans_out_and_closes_all():
     assert beeps == [1320] and gpio.state == {1: 1, 2: 1}
     multi.close()
     assert gpio.state == {1: 0, 2: 0}
+
+
+def test_build_outputs_from_config():
+    config = load_config()
+    quiet = build_outputs(config, sound=False, gpio=False)
+    assert [type(o).__name__ for o in quiet.outputs] == ["LogOutput"]
+    loud = build_outputs(config, sound=True, gpio=False)
+    assert [type(o).__name__ for o in loud.outputs] == ["LogOutput", "SoundOutput"]

@@ -160,3 +160,8 @@ def test_write_session_logs(tmp_path):
     assert saved == summary
     assert (tmp_path / "run" / "frames.csv").is_file()
     assert write_session_logs(tmp_path / "empty", type(log)(), {}) is None
+
+
+def test_stop_when_hook():
+    log = session(stop_when=lambda i: i >= 12)
+    assert (log.stop_reason, len(log.rows)) == ("finished", 12)

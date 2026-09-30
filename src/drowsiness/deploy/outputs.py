@@ -194,3 +194,19 @@ class MultiOutput:
                 output.close()
             except Exception:
                 logger.exception("Failed to close %s", type(output).__name__)
+
+
+def build_outputs(config: dict[str, Any], *, sound: bool, gpio: bool) -> MultiOutput:
+    """Log output always, plus sound (``deploy.sound``) and GPIO (``deploy.gpio``)."""
+    outputs: list[AlertOutput] = [LogOutput()]
+    if sound:
+        section = config["deploy"]["sound"]
+        outputs.append(
+            SoundOutput(
+                warning_every_s=section["warning_every_s"],
+                alarm_every_s=section["alarm_every_s"],
+            )
+        )
+    if gpio:
+        outputs.append(GpioOutput(**config["deploy"]["gpio"]))
+    return MultiOutput(outputs)

@@ -104,6 +104,7 @@ def run_live_session(
     max_attempts: int,
     duration_s: float | None = None,
     frame_limit: int | None = None,
+    stop_when: Callable[[int], bool] | None = None,
     show: ShowFn | None = None,
     annotate: Callable[[int], dict[str, Any]] | None = None,
     prompt: Callable[[int], str | None] | None = None,
@@ -123,6 +124,7 @@ def run_live_session(
         max_attempts: Calibration attempts before giving up.
         duration_s: Wall-time limit.
         frame_limit: Frame-count limit.
+        stop_when: Called with the next frame index; True stops the session.
         show: Preview callback ``(frame, lines, level) -> key``; None = headless.
         annotate: Extra columns for each frame's log row (e.g. ground truth).
         prompt: Instruction line shown above the status for a frame.
@@ -137,6 +139,9 @@ def run_live_session(
             break
         if frame_limit is not None and index >= frame_limit:
             log.stop_reason = "frame limit reached"
+            break
+        if stop_when is not None and stop_when(index):
+            log.stop_reason = "finished"
             break
         tic = clock()
         ok, frame = camera.read()
