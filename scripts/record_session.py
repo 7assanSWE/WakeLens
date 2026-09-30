@@ -31,6 +31,7 @@ import cv2
 import numpy as np
 
 from drowsiness.calibration.live import LiveCalibrator
+from drowsiness.collection.labeling import parse_conditions
 from drowsiness.collection.protocol import load_protocol, schedule
 from drowsiness.collection.recorder import (
     FrameSource,
@@ -106,23 +107,6 @@ class OpenCvUI:
             key = chr(cv2.waitKey(0) & 0xFF)
             if key in ("r", "q"):
                 return key == "r"
-
-
-def parse_conditions(items: Sequence[str]) -> dict[str, str]:
-    """``["lighting=day", "glasses=no"]`` -> ``{"lighting": "day", "glasses": "no"}``.
-
-    Raises:
-        ValueError: On an item without ``=`` or a repeated key.
-    """
-    conditions: dict[str, str] = {}
-    for item in items:
-        key, sep, value = item.partition("=")
-        if not sep or not key or not value:
-            raise ValueError(f"Condition must look like key=value, got {item!r}")
-        if key in conditions:
-            raise ValueError(f"Condition {key!r} given twice")
-        conditions[key] = value
-    return conditions
 
 
 def ask_kss(when: str, given: int | None) -> int:

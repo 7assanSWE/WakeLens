@@ -13,10 +13,15 @@ Writes ``<reports_dir>/device/<timestamp>/frames.csv`` (per-frame state and
 per-stage latency: capture, landmarks, features, classify, alert) and
 ``summary.json`` (fps, latency statistics, calibration attempts, alerts).
 
+With ``--replay`` it plays recorded frame lists instead of a camera (soak
+tests and latency measurement without a person). ``--tag`` and
+``--condition key=value`` label the run for the Phase 12 field-test summary.
+
 Usage:
     python scripts/run_device.py [--dataset nthu_ddd] [--model NAME]
-        [--camera 0] [--duration-s 600] [--no-preview] [--no-sound] [--gpio]
-        [--config PATH]
+        [--camera 0 | --replay LIST.txt ... [--replay-fps 30] [--loop]]
+        [--duration-s 600] [--tag NAME] [--condition lighting=day ...]
+        [--no-preview] [--no-sound] [--gpio] [--config PATH]
 
 Keys in the preview window: q = quit.
 """
@@ -33,10 +38,12 @@ from typing import Any
 import cv2
 
 from drowsiness.calibration.live import LiveCalibrator
+from drowsiness.collection.labeling import parse_conditions
 from drowsiness.collection.recorder import FrameSource, probe_fps
 from drowsiness.config import load_config, require, resolve_path
 from drowsiness.deploy import camera as camera_module
 from drowsiness.deploy.alert import AlertController, AlertPolicy
+from drowsiness.deploy.camera import ReplayCamera, read_frame_lists
 from drowsiness.deploy.model import SOURCES, load_deploy_model
 from drowsiness.deploy.outputs import (
     AlertOutput,
@@ -81,6 +88,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="exported (gated by the quantization check) or trained (development)",
     )
     parser.add_argument("--camera", type=int, help="Camera index (default: config)")
+    parser.add_argument(
+        "--replay",
+        nargs="+",
+        type=Path,
+        help="Frame-list files to play instead of a camera",
+    )
+    parser.add_argument(
+        "--frames-dir",
+        type=Path,
+        help="Root of replay frame paths (default: datasets.nthu_ddd.frames_dir)",
+    )
+    parser.add_argument("--replay-fps", type=float, default=30.0, help="Replay rate")
+    parser.add_argument("--loop", action="store_true", help="Loop the replay")
+    parser.add_argument("--tag", default="adhoc", help="Run label (e.g. long_run)")
+    parser.add_argument(
+        "--condition",
+        action="append",
+        default=[],
+        help="Condition tag key=value, e.g. lighting=night (repeatable)",
+    )
     parser.add_argument("--duration-s", type=float, help="Stop after this long")
     parser.add_argument("--no-preview", action="store_true", help="No window")
     parser.add_argument("--no-sound", action="store_true", help="No beeps")
@@ -120,27 +147,43 @@ def main(argv: list[str] | None = None) -> Path:
     model_name, model = load_deploy_model(
         config, args.dataset, args.model, args.model_source
     )
+    conditions = parse_conditions(args.condition)
     camera_index = (
         require(config, "recording.camera_index")
         if args.camera is None
         else args.camera
     )
+    if args.replay:
+        frames_dir = args.frames_dir or resolve_path(
+            require(config, "datasets.nthu_ddd.frames_dir")
+        )
+        source = "replay:" + "+".join(p.stem for p in args.replay)
+    else:
+        source = f"camera:{camera_index}"
     log_dir = (
         resolve_path(require(config, "paths.reports_dir"))
         / "device"
         / datetime.now().strftime("%Y%m%d-%H%M%S")
     )
 
-    camera = open_camera(camera_index)
+    if args.replay:
+        camera = ReplayCamera(read_frame_lists(args.replay, frames_dir), loop=args.loop)
+    else:
+        camera = open_camera(camera_index)
     outputs = build_outputs(config, args)
     log = SessionLog()
     try:
-        fps = probe_fps(camera, require(config, "recording.probe_frames"), clock)
+        fps = (
+            args.replay_fps
+            if args.replay
+            else probe_fps(camera, require(config, "recording.probe_frames"), clock)
+        )
         logger.info(
-            "Camera %d at %.2f fps; model %s (%s)",
-            camera_index,
+            "%s at %.2f fps; model %s (%s, %s)",
+            source,
             fps,
             model_name,
+            args.model_source,
             args.dataset,
         )
         with LandmarkExtractor.from_config(config) as extractor:
@@ -175,7 +218,9 @@ def main(argv: list[str] | None = None) -> Path:
                 "model": model_name,
                 "model_source": args.model_source,
                 "dataset": args.dataset,
-                "camera_index": camera_index,
+                "source": source,
+                "tag": args.tag,
+                "conditions": conditions,
             },
         )
     return log_dir

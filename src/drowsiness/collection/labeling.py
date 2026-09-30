@@ -12,6 +12,23 @@ from drowsiness.landmarks.video import frame_timestamp_ms
 from drowsiness.windowing.labels import LABEL_COLUMNS, SESSION_KEY
 
 
+def parse_conditions(items: Sequence[str]) -> dict[str, str]:
+    """``["lighting=day", "glasses=no"]`` -> ``{"lighting": "day", "glasses": "no"}``.
+
+    Raises:
+        ValueError: On an item without ``=`` or a repeated key.
+    """
+    conditions: dict[str, str] = {}
+    for item in items:
+        key, sep, value = item.partition("=")
+        if not sep or not key or not value:
+            raise ValueError(f"Condition must look like key=value, got {item!r}")
+        if key in conditions:
+            raise ValueError(f"Condition {key!r} given twice")
+        conditions[key] = value
+    return conditions
+
+
 def intervals_from_marks(
     marks: Iterable[tuple[int, int | None]], n_frames: int, fps: float
 ) -> list[tuple[int, int, int]]:

@@ -6,6 +6,7 @@ import pytest
 import yaml
 from matplotlib import cbook
 
+from drowsiness.collection.labeling import parse_conditions
 from drowsiness.config import PROJECT_ROOT, load_config, require, resolve_path
 
 MODEL_PATH = resolve_path(require(load_config(), "landmarks.model_path"))
@@ -72,14 +73,13 @@ def setup(tmp_path, monkeypatch):
 
 
 def test_parse_conditions():
-    script = load_script()
-    assert script.parse_conditions(["lighting=day", "glasses=no"]) == {
+    assert parse_conditions(["lighting=day", "glasses=no"]) == {
         "lighting": "day",
         "glasses": "no",
     }
     for bad in (["lighting"], ["=day"], ["a=1", "a=2"]):
         with pytest.raises(ValueError):
-            script.parse_conditions(bad)
+            parse_conditions(bad)
 
 
 def test_kss_must_be_1_to_9():

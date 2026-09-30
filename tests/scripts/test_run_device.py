@@ -134,3 +134,32 @@ def test_stops_after_repeated_calibration_failures(setup):
     summary = json.loads((log_dir / "summary.json").read_text(encoding="utf-8"))
     assert [c["is_acceptable"] for c in summary["calibrations"]] == [False, False]
     assert summary["windows_scored"] == 0
+
+
+def test_replay_run_is_tagged(setup, tmp_path):
+    frames = tmp_path / "replay"
+    frames.mkdir()
+    names = []
+    for i in range(60):
+        cv2.imwrite(str(frames / f"{i}.jpg"), setup["face"])
+        names.append(f"{i}.jpg")
+    frame_list = tmp_path / "session.txt"
+    frame_list.write_text("\n".join(names), encoding="utf-8")
+
+    log_dir = setup["script"].main(
+        [
+            *setup["args"],
+            "--replay", str(frame_list),
+            "--frames-dir", str(frames),
+            "--replay-fps", "20",
+            "--tag", "soak",
+            "--condition", "lighting=day",
+        ]
+    )  # fmt: skip
+
+    summary = json.loads((log_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["source"] == "replay:session"
+    assert summary["tag"] == "soak"
+    assert summary["conditions"] == {"lighting": "day"}
+    assert summary["frames"] == 60  # no fps probe consumes replay frames
+    assert summary["stop_reason"] == "camera returned no frame"
