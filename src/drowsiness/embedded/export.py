@@ -20,6 +20,7 @@ from typing import Any, Self
 import numpy as np
 import pandas as pd
 
+from drowsiness.config import require, resolve_path
 from drowsiness.models.base import MODEL_FEATURES, WindowClassifier, check_xy
 from drowsiness.models.baselines import (
     HAND_RULE_INDICATORS,
@@ -30,6 +31,20 @@ from drowsiness.models.baselines import (
 from drowsiness.models.classical import SklearnWindowClassifier, XGBoostWindowClassifier
 
 FORMAT_VERSION = 1
+
+
+def exported_model_path(config: dict[str, Any], dataset: str, name: str) -> Path:
+    """``<paths.exported_dir>/<dataset>/<name>.npz``."""
+    return resolve_path(require(config, "paths.exported_dir")) / dataset / f"{name}.npz"
+
+
+def quantization_check_path(config: dict[str, Any], dataset: str) -> Path:
+    """``<paths.reports_dir>/<dataset>/quantization_check.csv``."""
+    return (
+        resolve_path(require(config, "paths.reports_dir"))
+        / dataset
+        / "quantization_check.csv"
+    )
 
 
 def _sigmoid(z: np.ndarray) -> np.ndarray:
