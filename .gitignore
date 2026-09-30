@@ -31,6 +31,9 @@ data/exported/*
 data/splits/synthetic_split.json
 reports/synthetic/
 
+# Live device runs (run_device.py) are local field-test logs; Phase 12 summarizes them.
+reports/device/
+
 # Editors / OS
 .vscode/
 .idea/
