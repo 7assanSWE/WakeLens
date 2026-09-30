@@ -88,6 +88,8 @@ def setup(tmp_path, monkeypatch):
         str(config_path),
         "--no-preview",
         "--no-sound",
+        "--model-source",
+        "trained",
     ]
 
     def use_camera(frames):

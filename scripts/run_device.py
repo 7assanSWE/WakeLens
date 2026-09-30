@@ -3,7 +3,9 @@
 Calibrates on the driver for the first ``calibration.duration_s`` seconds
 (look ahead, eyes open, keep still; rejected calibrations are retried), then
 scores a rolling ``windowing.window_s`` window every ``windowing.step_s``
-seconds with a model trained by run_train.py and raises alerts through the
+seconds with the Phase 10 exported model (only if its quantization check
+passed; ``--model-source trained`` uses the original model for development)
+and raises alerts through the
 deterministic ``deploy.alert`` policy: on screen, by sound, and on GPIO pins
 with ``--gpio`` (Jetson).
 
@@ -35,6 +37,7 @@ from drowsiness.collection.recorder import FrameSource, probe_fps
 from drowsiness.config import load_config, require, resolve_path
 from drowsiness.deploy import camera as camera_module
 from drowsiness.deploy.alert import AlertController, AlertPolicy
+from drowsiness.deploy.model import SOURCES, load_deploy_model
 from drowsiness.deploy.outputs import (
     AlertOutput,
     GpioOutput,
@@ -50,7 +53,6 @@ from drowsiness.deploy.session import (
     write_session_logs,
 )
 from drowsiness.landmarks.extractor import LandmarkExtractor
-from drowsiness.models.ladder import load_trained_model
 
 logger = logging.getLogger("run_device")
 
@@ -72,6 +74,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--dataset", default="nthu_ddd", help="Dataset the model was trained on"
     )
     parser.add_argument("--model", help="Model name (default: best on validation)")
+    parser.add_argument(
+        "--model-source",
+        choices=SOURCES,
+        default="exported",
+        help="exported (gated by the quantization check) or trained (development)",
+    )
     parser.add_argument("--camera", type=int, help="Camera index (default: config)")
     parser.add_argument("--duration-s", type=float, help="Stop after this long")
     parser.add_argument("--no-preview", action="store_true", help="No window")
@@ -109,7 +117,9 @@ def main(argv: list[str] | None = None) -> Path:
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
     config = load_config(args.config)
-    model_name, model = load_trained_model(config, args.dataset, args.model)
+    model_name, model = load_deploy_model(
+        config, args.dataset, args.model, args.model_source
+    )
     camera_index = (
         require(config, "recording.camera_index")
         if args.camera is None
@@ -163,6 +173,7 @@ def main(argv: list[str] | None = None) -> Path:
             log,
             {
                 "model": model_name,
+                "model_source": args.model_source,
                 "dataset": args.dataset,
                 "camera_index": camera_index,
             },
