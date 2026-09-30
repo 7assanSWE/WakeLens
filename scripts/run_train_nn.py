@@ -101,8 +101,9 @@ def decision_markdown(
         f"(difference {difference:+.3f}, required +{margin:.3f}).",
         "",
         f"Validation set: {int(nn['n_val'])} windows from {int(nn['val_subjects'])} "
-        f"subject(s), {int(nn['positives'])} drowsy. With this few subjects the "
-        "difference is within noise; revisit with more data.",
+        f"subject(s), {int(nn['positives'])} drowsy. With so few subjects and alert "
+        "windows every number here is uncertain; revisit the decision with more "
+        "data.",
         "",
     ]
     if promoted:
