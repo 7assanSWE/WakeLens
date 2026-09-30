@@ -169,6 +169,42 @@ uv run python scripts/run_device.py
 Options: `--camera 1` for another camera, `--duration-s 600` to stop automatically, `--no-preview`
 for headless runs, `--gpio` to drive the Jetson header pins in `deploy.gpio` (warning / alarm).
 
+**Export for the device** (Phase 10) — reduce every trained model to plain numpy arrays (no
+scikit-learn or XGBoost needed on the board), then check the export against the original:
+
+```bash
+uv run python scripts/run_export.py --dataset nthu_ddd          # data/exported/nthu_ddd/*.npz (float32)
+uv run python scripts/run_quantize_check.py --dataset nthu_ddd  # reports/nthu_ddd/quantization_check.csv
+```
+
+The check re-runs validation with both versions and lists metrics side by side with their deltas;
+a drop beyond `embedded.max_metric_drop` fails. `run_device.py` runs the exported model by default
+and refuses one without a passing, up-to-date check (`--model-source trained` bypasses it for
+development only).
+
+**Testing without a person** — `--replay` plays recorded frame lists through the live detector
+(soak tests, latency on the board):
+
+```bash
+uv run python scripts/run_device.py --replay data/raw/nthu-ddd/sequences/001/glasses_sleepyCombination.txt --loop --duration-s 600 --no-preview --tag soak_replay
+```
+
+**On the Jetson** — copy the repository with `configs/`, `data/models/face_landmarker.task`,
+`data/exported/<dataset>/`, `reports/<dataset>/baseline_comparison.csv` and
+`quantization_check.csv`; install numpy, OpenCV, pandas, PyYAML and MediaPipe for the board's
+Python; wire the alert outputs to the header pins in `deploy.gpio` (BOARD numbering: 11 warning,
+13 alarm, through a transistor/driver, never directly to a buzzer or motor); then run
+`run_device.py --gpio`. Which Python and MediaPipe build work depends on the Jetson model and
+JetPack version.
+
+**Field tests** (Phase 12) — procedure in [data/field_test_procedure.md](data/field_test_procedure.md):
+
+```bash
+uv run python scripts/run_field_test.py --subject S07 --condition lighting=day   # fresh subject + protocol
+uv run python scripts/run_device.py --duration-s 7200 --tag long_run --condition lighting=day
+uv run python scripts/summarize_field_tests.py                                    # reports/field_test_summary.md
+```
+
 **Recording your own data** (Phase 9) — follow [data/collection_protocol.md](data/collection_protocol.md)
 (consent, setup, conditions, what to tell the subject):
 
