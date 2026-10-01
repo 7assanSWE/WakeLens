@@ -5,7 +5,8 @@ original (joblib) and the exported (numpy, ``embedded.dtype``) model and
 writes ``<reports_dir>/<dataset>/quantization_check.csv``: pre- and
 post-export metrics side by side with their deltas (accuracy first), the
 largest score difference, changed decisions, ``passes``, and the export's
-SHA-256 (the device only runs an export whose checksum matches). A model whose
+SHA-256 (the device only runs an export whose checksum matches). Rows for
+models checked elsewhere (temporal_cnn, by run_train_nn.py) are kept. A model whose
 metrics drop by more than ``embedded.max_metric_drop`` fails, and
 run_device.py refuses to deploy it.
 
@@ -110,7 +111,13 @@ def main(argv: list[str] | None = None) -> Path:
         )
     out = quantization_check_path(config, args.dataset)
     out.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(rows).to_csv(out, index=False)
+    # Keep rows this script does not own (temporal_cnn, from run_train_nn.py).
+    report = pd.DataFrame(rows)
+    if out.is_file():
+        previous = pd.read_csv(out)
+        others = previous[~previous["model"].isin(report["model"])]
+        report = pd.concat([report, others], ignore_index=True)
+    report.to_csv(out, index=False)
     blocked = [r["model"] for r in rows if not r["passes"]]
     if blocked:
         logger.error("Blocked from deployment until addressed: %s", ", ".join(blocked))

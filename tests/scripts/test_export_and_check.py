@@ -74,6 +74,19 @@ def test_quantize_check_reports_pre_and_post_side_by_side(trained):
     assert (report["max_abs_score_diff"] < 1e-3).all()
 
 
+def test_quantize_check_keeps_rows_it_does_not_own(trained):
+    load_script("run_export").main(trained["common"])
+    out = load_script("run_quantize_check").main(trained["common"])
+    report = pd.read_csv(out)
+    other = {"model": "temporal_cnn", "dtype": "int8", "passes": True}
+    pd.concat([report, pd.DataFrame([other])]).to_csv(out, index=False)
+
+    load_script("run_quantize_check").main(trained["common"])
+    report = pd.read_csv(out).set_index("model")
+    assert len(report) == 7
+    assert report.loc["temporal_cnn", "dtype"] == "int8"
+
+
 def test_check_without_exports_raises(trained, tmp_path):
     config = yaml.safe_load(
         (trained["tmp"] / "config.yaml").read_text(encoding="utf-8")
