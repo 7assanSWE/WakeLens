@@ -32,7 +32,11 @@ import torch
 from drowsiness.config import load_config, require, resolve_path
 from drowsiness.datasets.split import assign_splits, load_split, split_path
 from drowsiness.embedded.check import quantization_check
-from drowsiness.embedded.export import exported_model_path, quantization_check_path
+from drowsiness.embedded.export import (
+    exported_model_path,
+    file_sha256,
+    quantization_check_path,
+)
 from drowsiness.embedded.sequence_export import (
     ExportedSequenceModel,
     save_sequence_export,
@@ -213,7 +217,12 @@ def main(argv: list[str] | None = None) -> Path:
     )
     replace_row(
         quantization_check_path(config, args.dataset),
-        {"model": NAME, "dtype": nn_cfg["export_dtype"], **check},
+        {
+            "model": NAME,
+            "dtype": nn_cfg["export_dtype"],
+            "export_sha256": file_sha256(export),
+            **check,
+        },
     )
 
     decision = reports / "model_decision.md"

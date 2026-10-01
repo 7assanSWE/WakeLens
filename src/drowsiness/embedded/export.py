@@ -13,6 +13,7 @@ for a neural network (Phase 7), which this module does not handle.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Self
@@ -36,6 +37,15 @@ FORMAT_VERSION = 1
 def exported_model_path(config: dict[str, Any], dataset: str, name: str) -> Path:
     """``<paths.exported_dir>/<dataset>/<name>.npz``."""
     return resolve_path(require(config, "paths.exported_dir")) / dataset / f"{name}.npz"
+
+
+def file_sha256(path: str | Path) -> str:
+    """Hex SHA-256 of a file (ties an export to the check that approved it)."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def quantization_check_path(config: dict[str, Any], dataset: str) -> Path:

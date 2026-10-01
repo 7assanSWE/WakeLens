@@ -7,7 +7,7 @@ import pytest
 
 from drowsiness.config import load_config
 from drowsiness.deploy.model import DeploymentBlocked, load_deploy_model
-from drowsiness.embedded.export import ExportedModel, save_exported
+from drowsiness.embedded.export import ExportedModel, file_sha256, save_exported
 from drowsiness.models.base import MODEL_FEATURES
 from drowsiness.models.baselines import MajorityClassBaseline
 
@@ -38,16 +38,15 @@ def setup(tmp_path):
     )
     check = reports / "quantization_check.csv"
 
-    def write_check(passes=True, failing=""):
+    def write_check(passes=True, failing="", sha=None):
         pd.DataFrame(
             {
                 "model": ["majority_class"],
                 "passes": [passes],
                 "failing_metrics": [failing],
+                "export_sha256": [file_sha256(export) if sha is None else sha],
             }
         ).to_csv(check, index=False)
-        later = export.stat().st_mtime + 10
-        os.utime(check, (later, later))
 
     return dict(config=config, write_check=write_check, export=export, check=check)
 
@@ -70,11 +69,25 @@ def test_failed_check_blocks(setup):
         load_deploy_model(setup["config"], "ds")
 
 
-def test_export_newer_than_check_blocks(setup):
+def test_export_changed_after_its_check_blocks(setup):
     setup["write_check"](passes=True)
-    newer = setup["check"].stat().st_mtime + 10
-    os.utime(setup["export"], (newer, newer))
-    with pytest.raises(DeploymentBlocked, match="newer"):
+    with setup["export"].open("ab") as f:
+        f.write(b"tampered")
+    with pytest.raises(DeploymentBlocked, match="changed since"):
+        load_deploy_model(setup["config"], "ds")
+
+
+def test_file_dates_do_not_matter(setup):
+    # A git clone or copy gives files new dates; identical contents must pass.
+    setup["write_check"](passes=True)
+    future = setup["check"].stat().st_mtime + 1000
+    os.utime(setup["export"], (future, future))
+    assert load_deploy_model(setup["config"], "ds")[0] == "majority_class"
+
+
+def test_check_without_checksum_blocks(setup):
+    setup["write_check"](passes=True, sha="")
+    with pytest.raises(DeploymentBlocked, match="no checksum"):
         load_deploy_model(setup["config"], "ds")
 
 
@@ -134,10 +147,13 @@ def test_promoted_temporal_network_loads_as_a_sequence_model(setup, tmp_path):
         {"rung": [6], "model": ["temporal_cnn"], "roc_auc": [0.9], "deployable": [True]}
     ).to_csv(reports / "baseline_comparison.csv", index=False)
     pd.DataFrame(
-        {"model": ["temporal_cnn"], "passes": [True], "failing_metrics": [""]}
+        {
+            "model": ["temporal_cnn"],
+            "passes": [True],
+            "failing_metrics": [""],
+            "export_sha256": [file_sha256(export)],
+        }
     ).to_csv(setup["check"], index=False)
-    later = export.stat().st_mtime + 10
-    os.utime(setup["check"], (later, later))
 
     name, model = load_deploy_model(setup["config"], "ds")
     assert name == "temporal_cnn"

@@ -2,7 +2,7 @@
 
 By default the device runs the Phase 10 *exported* model, and only if the
 quantization check passed for it: a drop beyond tolerance blocks deployment
-until addressed, as does an export newer than its check.
+until addressed, as does an export whose checksum differs from the checked one.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from drowsiness.config import require, resolve_path
 from drowsiness.embedded.export import (
     ExportedModel,
     exported_model_path,
+    file_sha256,
     quantization_check_path,
 )
 from drowsiness.embedded.sequence_export import ExportedSequenceModel
@@ -49,8 +50,8 @@ def load_deploy_model(
         ``(name, model)``.
 
     Raises:
-        DeploymentBlocked: If the exported model has no passing, up-to-date
-            quantization check.
+        DeploymentBlocked: If the exported model has no passing quantization
+            check for exactly this file (by SHA-256).
         FileNotFoundError: If required files are missing.
         ValueError: On an unknown source.
     """
@@ -100,9 +101,16 @@ def load_deploy_model(
             f"{name} failed the quantization check ({row['failing_metrics']}); "
             "fix the export before deploying"
         )
-    if model_path.stat().st_mtime > check_path.stat().st_mtime:
+    # Compare contents, not file dates: dates change on every clone or copy.
+    recorded = row.get("export_sha256") if "export_sha256" in checks.columns else None
+    if not isinstance(recorded, str) or not recorded:
         raise DeploymentBlocked(
-            f"{model_path.name} is newer than {check_path.name}; re-run "
+            f"{check_path.name} has no checksum for {name}; re-run "
+            "run_quantize_check.py"
+        )
+    if file_sha256(model_path) != recorded:
+        raise DeploymentBlocked(
+            f"{model_path.name} changed since its quantization check; re-run "
             "run_quantize_check.py"
         )
     with np.load(model_path, allow_pickle=False) as data:

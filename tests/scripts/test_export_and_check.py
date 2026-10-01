@@ -70,6 +70,7 @@ def test_quantize_check_reports_pre_and_post_side_by_side(trained):
     for column in ("accuracy_pre", "accuracy_post", "accuracy_delta", "roc_auc_delta"):
         assert column in report.columns
     assert report["passes"].all()
+    assert report["export_sha256"].str.len().eq(64).all()
     assert (report["max_abs_score_diff"] < 1e-3).all()
 
 

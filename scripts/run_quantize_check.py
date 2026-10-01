@@ -4,7 +4,8 @@ For every exported model, scores the validation windows with both the
 original (joblib) and the exported (numpy, ``embedded.dtype``) model and
 writes ``<reports_dir>/<dataset>/quantization_check.csv``: pre- and
 post-export metrics side by side with their deltas (accuracy first), the
-largest score difference, changed decisions, and ``passes``. A model whose
+largest score difference, changed decisions, ``passes``, and the export's
+SHA-256 (the device only runs an export whose checksum matches). A model whose
 metrics drop by more than ``embedded.max_metric_drop`` fails, and
 run_device.py refuses to deploy it.
 
@@ -26,6 +27,7 @@ from drowsiness.embedded.check import quantization_check
 from drowsiness.embedded.export import (
     ExportedModel,
     exported_model_path,
+    file_sha256,
     quantization_check_path,
 )
 from drowsiness.models.base import MODEL_FEATURES
@@ -82,7 +84,14 @@ def main(argv: list[str] | None = None) -> Path:
             metrics=embedded["check_metrics"],
             max_drop=embedded["max_metric_drop"],
         )
-        rows.append({"model": name, "dtype": exported.meta["dtype"], **row})
+        rows.append(
+            {
+                "model": name,
+                "dtype": exported.meta["dtype"],
+                "export_sha256": file_sha256(path),
+                **row,
+            }
+        )
         logger.log(
             logging.INFO if row["passes"] else logging.ERROR,
             "%-20s accuracy %.4f -> %.4f (delta %+.4f), max score diff %.2e, "
