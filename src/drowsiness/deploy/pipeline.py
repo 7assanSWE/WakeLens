@@ -37,6 +37,9 @@ CALIBRATING = "calibrating"
 CALIBRATION_FAILED = "calibration_failed"
 RUNNING = "running"
 _ANGLES = ("yaw", "pitch", "roll")
+_NAN_FEATURES = dict.fromkeys(
+    ("ear_left", "ear_right", "ear", "mar", *_ANGLES), math.nan
+)
 
 
 @dataclass
@@ -55,6 +58,13 @@ class FrameResult:
         level: Alert level after this frame.
         calibration: The calibration result, on the frame it completed.
         latency_ms: Time spent per stage on this frame.
+        landmarks: The detected face (None if not detected), for display.
+        features: Raw geometry of this frame - ``ear_left``, ``ear_right``,
+            ``ear``, ``mar``, ``yaw``, ``pitch``, ``roll`` - in every phase
+            (NaN without a face; while running, short gaps hold the last
+            reading as in the scored window).
+        perclos: Fraction of measured frames in the current rolling window
+            with closed eyes (NaN before running or without measurements).
     """
 
     frame_index: int
@@ -67,6 +77,9 @@ class FrameResult:
     level: AlertLevel = AlertLevel.NONE
     calibration: CalibrationResult | None = None
     latency_ms: dict[str, float] = field(default_factory=dict)
+    landmarks: FrameLandmarks | None = None
+    features: dict[str, float] = field(default_factory=dict)
+    perclos: float = math.nan
 
 
 class RealtimePipeline:
@@ -153,8 +166,7 @@ class RealtimePipeline:
         self._gap += 1
         if self._last is not None and self._gap <= self.max_gap_frames:
             return self._last, False, True
-        nan = dict.fromkeys(("ear", "ear_left", "ear_right", "mar", *_ANGLES), np.nan)
-        return nan, False, False
+        return dict(_NAN_FEATURES), False, False
 
     def process(self, frame: np.ndarray, frame_index: int) -> FrameResult:
         """Run one frame through every stage."""
@@ -163,6 +175,10 @@ class RealtimePipeline:
         landmarks = self.extractor.extract_frame(frame, t_ms, frame_index)
         latency = {"landmarks": (time.perf_counter() - tic) * 1000}
         result = FrameResult(frame_index, t_ms, self.phase, landmarks is not None)
+        result.landmarks = landmarks
+        result.features = (
+            frame_features(landmarks) if landmarks is not None else dict(_NAN_FEATURES)
+        )
 
         if self.phase == CALIBRATION_FAILED:
             result.level = self.alert.level
@@ -234,6 +250,14 @@ class RealtimePipeline:
         latency["alert"] = (time.perf_counter() - tic) * 1000
 
         result.face = face
+        result.features = dict(values)
+        window_ear = np.array([row["ear_norm"] for row in self._buffer])
+        measured = window_ear[~np.isnan(window_ear)]
+        result.perclos = (
+            float(np.mean(measured < self.closed_threshold))
+            if measured.size
+            else math.nan
+        )
         result.ear_norm = ear_norm
         result.closure_s = closure_s
         result.level = self.alert.level

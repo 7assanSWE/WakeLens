@@ -247,3 +247,34 @@ def test_sequence_models_receive_the_raw_window():
     assert n_frames == round(WINDOW_S * FPS) and fps == FPS
     assert {"ear_norm", "mar_delta", "yaw", "pitch", "roll"} <= columns
     assert {r.score for r in results if r.score is not None} == {0.1}
+
+
+def test_raw_features_and_landmarks_are_reported_in_every_phase():
+    frames = session(80)
+    results = run(make_pipeline(frames), 80)
+
+    calibrating = results[5]  # frame 5: open eyes, EAR = 0.6 / 2 = 0.3
+    assert calibrating.phase == "calibrating"
+    assert calibrating.landmarks is frames[5]
+    assert calibrating.features["ear"] == pytest.approx(0.3, abs=0.02)
+    assert set(calibrating.features) == {
+        "ear_left", "ear_right", "ear", "mar", "yaw", "pitch", "roll",
+    }  # fmt: skip
+    assert math.isnan(calibrating.perclos)  # no rolling window yet
+
+    # Frame 45: a 2-frame dropout while running -> no landmarks to draw, but
+    # the reported reading is held from frame 44, as in the scored window.
+    dropout = results[45]
+    assert dropout.phase == "running" and dropout.landmarks is None
+    assert dropout.features["ear"] == results[44].features["ear"]
+
+
+def test_live_perclos_matches_the_offline_window_value():
+    n = 150
+    frames = session(n)
+    model = PerclosModel()
+    results = run(make_pipeline(frames, model), n)
+    scored = [r for r in results if r.score is not None]
+    # When a window is scored, the live rolling PERCLOS covers the same frames.
+    for result, stats in zip(scored, model.seen, strict=True):
+        assert result.perclos == pytest.approx(stats["perclos"])
