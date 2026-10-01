@@ -10,6 +10,15 @@ python -m uv run python scripts/check_device.py     # every line should say OK
 python -m uv run python scripts/run_device.py       # the live detector
 ```
 
+**To see everything it measures** (landmarks drawn on your face, and a terminal line twice a
+second with EAR, PERCLOS, eye-closure time, MAR, yaw/pitch/roll, score and alert level):
+
+```bash
+python -m uv run python scripts/live_monitor.py
+```
+
+Keys: `q` quit, `c` recalibrate; `--print-every-s 1` prints less often, `--no-sound` mutes.
+
 Look straight ahead with eyes open for the first 30 s (calibration), then use it normally: the
 banner turns orange (WARNING) or red (ALARM) with beeps when you look drowsy or keep your eyes
 closed for 2 s. Press `q` to quit. On a fresh clone, retrain first:
