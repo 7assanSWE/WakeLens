@@ -2,28 +2,37 @@
 
 ## Quick start: run the detector on your laptop camera
 
-Everything is already trained on NTHU-DDD and exported. From the project folder:
+You need only [uv](https://docs.astral.sh/uv/getting-started/installation/) and a webcam: the
+models trained on NTHU-DDD are already in the repository (`data/exported/nthu_ddd/`), so no
+dataset or training is needed. uv installs Python 3.11 and every package itself.
 
 ```bash
-python -m uv sync                                   # once: installs everything
-python -m uv run python scripts/check_device.py     # every line should say OK
-python -m uv run python scripts/run_device.py       # the live detector
+git clone https://github.com/7assanSWE/WakeLens.git
+cd WakeLens
+uv sync                                      # once: creates .venv/ and installs everything
+uv run python scripts/download_models.py     # once: the MediaPipe face model (~4 MB)
+uv run python scripts/check_device.py        # every line should say OK
+uv run python scripts/live_monitor.py        # the detector, showing everything it measures
 ```
 
-**To see everything it measures** (landmarks drawn on your face, and a terminal line twice a
-second with EAR, PERCLOS, eye-closure time, MAR, yaw/pitch/roll, score and alert level):
+`uv sync` also installs PyTorch and the test tools; to only run the detector,
+`uv sync --no-group train --no-group dev` is much smaller.
 
-```bash
-python -m uv run python scripts/live_monitor.py
-```
-
-Keys: `q` quit, `c` recalibrate; `--print-every-s 1` prints less often, `--no-sound` mutes.
+`live_monitor.py` draws the landmarks on your face and prints a line twice a second with EAR,
+PERCLOS, eye-closure time, MAR, yaw/pitch/roll, the drowsiness score and the alert level.
+`run_device.py` is the same detector without the extra metrics (and with logging and GPIO for the
+Jetson). Keys: `q` quit, `c` recalibrate; `--print-every-s 1` prints less often, `--no-sound`
+mutes, `--camera 1` picks another camera.
 
 Look straight ahead with eyes open for the first 30 s (calibration), then use it normally: the
 banner turns orange (WARNING) or red (ALARM) with beeps when you look drowsy or keep your eyes
-closed for 2 s. Press `q` to quit. On a fresh clone, retrain first:
-`download_models.py` → `prepare_nthu_ddd.py` → `extract_dataset.py` → `run_windows.py` →
-`run_train.py` → `run_export.py` → `run_quantize_check.py` (details below).
+closed for 2 s.
+
+| Download | Needed for | How |
+| --- | --- | --- |
+| uv | everything | [install guide](https://docs.astral.sh/uv/getting-started/installation/) |
+| Face model `data/models/face_landmarker.task` | everything | `scripts/download_models.py` |
+| NTHU-DDD dataset (~2.4 GB unzipped) | retraining and evaluation only | see [NTHU-DDD](#nthu-ddd-retraining-from-the-dataset) |
 
 ---
 
@@ -36,8 +45,8 @@ subject-independent split. The build is organized in phases — see [PLAN.md](PL
 
 ## Install
 
-Requires [uv](https://docs.astral.sh/uv/) (`pip install uv`). uv uses Python 3.11 and fetches
-it automatically if it is not installed.
+Requires [uv](https://docs.astral.sh/uv/getting-started/installation/) (or `pip install uv`).
+uv uses Python 3.11 and fetches it automatically if it is not installed.
 
 ```bash
 uv sync
@@ -50,6 +59,8 @@ that only runs the detector can skip both: `uv sync --no-group train --no-group 
 **Troubleshooting (Windows)**
 
 - `uv` not found after `pip install uv`: run it as `python -m uv ...` instead.
+- Every `uv run` fails with *"No module named 'python'"* (typically after reinstalling uv): the
+  uv cache is stale. Run `uv cache clean`, then `uv sync` again.
 - `uv sync` fails with *"Missing expected target directory for Python minor version link"*:
   create the venv from a specific 3.11 interpreter, then sync again:
   `uv venv --python <path-to-python3.11.exe>` followed by `uv sync`.
@@ -161,9 +172,14 @@ which lists the subjects in each condition, those shared by both, and the drowsy
 warnings when a day/night difference could be a subject-mix or base-rate effect instead of a
 lighting effect.
 
-**NTHU-DDD (Kaggle frame archive)** — the archive ships JPEG frames named
-`{subject}_{scenario}_{behavior}_{frame}_{label}.jpg`, not videos. Point
-`datasets.nthu_ddd.frames_dir` at its `Multi class/train` folder, then:
+### NTHU-DDD: retraining from the dataset
+
+Only needed to retrain or re-evaluate; the trained exports are already committed. Download the
+Kaggle frame archive [NTHU Dataset DDD Multi-Class](https://www.kaggle.com/datasets/samymesbah/nthu-dataset-ddd-multi-class)
+(free Kaggle account) and unzip it into `data/raw/archive/`, so the frames are in
+`data/raw/archive/Multi class/train/` (or point `datasets.nthu_ddd.frames_dir` in
+`configs/default.yaml` elsewhere). The archive ships JPEG frames named
+`{subject}_{scenario}_{behavior}_{frame}_{label}.jpg`, not videos. Then:
 
 ```bash
 uv run python scripts/prepare_nthu_ddd.py          # index: frame lists, labels, sessions, calibration map
@@ -171,6 +187,9 @@ uv run python scripts/extract_dataset.py --workers 6  # Phases 1-2 for all 27 se
 uv run python scripts/run_windows.py --dataset nthu_ddd
 uv run python scripts/run_train.py --dataset nthu_ddd
 uv run python scripts/run_eval_conditions.py --dataset nthu_ddd --condition glasses
+uv run python scripts/run_export.py --dataset nthu_ddd
+uv run python scripts/run_quantize_check.py --dataset nthu_ddd
+uv run python scripts/run_train_nn.py --dataset nthu_ddd   # optional: the temporal network
 ```
 
 Each recording is rebuilt in frame order at 30 fps. Every session is calibrated on the same
@@ -178,7 +197,9 @@ subject and scenario's all-alert `nonsleepyCombination` recording, on its most s
 (`calibration.reference_search_step_s`). The subset has 4 subjects and no night footage, so
 results rest on one validation and one test subject.
 
-**Live detector on your laptop camera** (Phase 11 pipeline; the same script runs on a Jetson):
+### Device, export and testing
+
+**On your laptop camera** (Phase 11 pipeline; the same script runs on a Jetson):
 
 ```bash
 uv run python scripts/run_device.py
@@ -207,8 +228,8 @@ uv run python scripts/run_quantize_check.py --dataset nthu_ddd  # reports/nthu_d
 
 The check re-runs validation with both versions and lists metrics side by side with their deltas;
 a drop beyond `embedded.max_metric_drop` fails. `run_device.py` runs the exported model by default
-and refuses one without a passing, up-to-date check (`--model-source trained` bypasses it for
-development only).
+and refuses one without a passing check whose recorded SHA-256 matches the file
+(`--model-source trained` bypasses it for development only).
 
 **Testing without a person** — `--replay` plays recorded frame lists through the live detector
 (soak tests, latency on the board):
@@ -231,14 +252,15 @@ On NTHU-DDD it was not promoted (validation ROC-AUC 0.860 vs 0.976).
 
 **On the Jetson** — the device needs no PyTorch, scikit-learn model files or training data:
 
-1. On the laptop, after training and exporting, commit or copy these to the board: the
-   repository (code, `configs/`, `pyproject.toml`, `uv.lock`), `data/models/face_landmarker.task`,
-   `data/exported/<dataset>/`, and `reports/<dataset>/` (the model choice and quantization
-   check). The data folders are gitignored, so copy them with `scp -r` or a USB stick.
+1. `git clone` the repository on the board: it already contains the NTHU-DDD exports
+   (`data/exported/nthu_ddd/`) and the model choice and quantization check
+   (`reports/nthu_ddd/`). If you retrained, commit the new exports and reports, or copy them over
+   with `scp -r` or a USB stick.
 2. On the Jetson: install uv (`curl -LsSf https://astral.sh/uv/install.sh | sh`), then
    `uv sync --no-group train --no-group dev` (uv fetches Python 3.11 if the system Python is
-   older). MediaPipe needs a Linux aarch64 wheel for your JetPack; on an original Jetson Nano
-   (JetPack 4, Ubuntu 18.04) it may not install, on Orin boards (JetPack 5/6) it should.
+   older) and `uv run python scripts/download_models.py`. MediaPipe needs a Linux aarch64 wheel
+   for your JetPack; on an original Jetson Nano (JetPack 4, Ubuntu 18.04) it may not install, on
+   Orin boards (JetPack 5/6) it should.
 3. `uv run python scripts/check_device.py --gpio`: every line must say OK.
 4. Wire the alert outputs to the header pins in `deploy.gpio` (BOARD numbering: 11 = warning,
    13 = alarm) through a transistor or driver board, never directly to a buzzer or motor.
@@ -287,5 +309,5 @@ uv run python scripts/run_eval_conditions.py --dataset synthetic
 | `configs/default.yaml` | Every path, threshold, and hyperparameter — nothing is hardcoded in code |
 | `scripts/` | One CLI entry point per phase |
 | `tests/` | Mirrors `src/drowsiness/` |
-| `data/` | `raw/`, `processed/`, `models/`, `exported/` are local-only; `splits/` is committed |
+| `data/` | `raw/`, `processed/`, `models/` are local-only; `splits/` and `exported/nthu_ddd/` are committed |
 | `reports/` | Generated metrics, tables, and plots |
