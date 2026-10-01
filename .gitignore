@@ -19,13 +19,18 @@ htmlcov/
 # Notebooks
 .ipynb_checkpoints/
 
-# Data: raw datasets, extracted features, model files and exports stay local.
+# Data: raw datasets, extracted features and model files stay local.
 # data/splits/ is committed on purpose (small, and must never be regenerated).
 data/raw/*
 data/processed/*
 data/models/*
 data/exported/*
 !data/*/.gitkeep
+# Except the NTHU-DDD exports (~100 KB): a fresh clone can run the detector
+# without the dataset or retraining. quantization_check.csv holds their checksums.
+!data/exported/nthu_ddd/
+data/exported/nthu_ddd/*
+!data/exported/nthu_ddd/*.npz
 
 # Synthetic-dataset outputs are pipeline smoke tests, not results: never commit them.
 data/splits/synthetic_split.json
