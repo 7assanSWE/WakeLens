@@ -174,6 +174,43 @@ class GpioOutput:
         self.update(AlertLevel.NONE, 0.0)
         self.gpio.cleanup(list(self.pins.values()))
 
+class Esp32Output:
+    """Turns alert-level changes into warning_controller pulses (mild/severe/stop).
+
+    A physical STOP press silences the current alert: nothing is re-sent until
+    the level escalates beyond it or returns to NONE.
+    """
+
+    def __init__(self, controller: Any) -> None:  # noqa: ANN401
+        """Wrap the warning_controller module."""
+        self.c = controller
+        self._sent = AlertLevel.NONE  # what the ESP32 was last told
+        self._silenced = AlertLevel.NONE  # level acknowledged by the STOP button
+
+    def update(self, level: AlertLevel, t_s: float) -> None:
+        """Send a command only when the target level differs from the last one sent."""
+        if self.c.was_stopped():
+            self._silenced, self._sent = level, AlertLevel.NONE
+        if level == AlertLevel.NONE:
+            self._silenced = AlertLevel.NONE
+        target = level if level > self._silenced else AlertLevel.NONE
+        if target == self._sent:
+            return
+        if target != AlertLevel.NONE and self.c.lockout_active():
+            return  # retry next frame, once the 2 s lockout ends
+        send = {
+            AlertLevel.NONE: self.c.stop,
+            AlertLevel.WARNING: self.c.mild,
+            AlertLevel.ALARM: self.c.severe,
+        }[target]
+        if send():
+            self._sent = target
+
+    def close(self) -> None:
+        """Silence the ESP32 and release the pins."""
+        self.c.stop()
+        self.c.cleanup()
+
 
 class MultiOutput:
     """Fans one update out to several outputs."""
@@ -196,8 +233,10 @@ class MultiOutput:
                 logger.exception("Failed to close %s", type(output).__name__)
 
 
-def build_outputs(config: dict[str, Any], *, sound: bool, gpio: bool) -> MultiOutput:
-    """Log output always, plus sound (``deploy.sound``) and GPIO (``deploy.gpio``)."""
+def build_outputs(
+    config: dict[str, Any], *, sound: bool, gpio: bool, esp32: bool = False
+) -> MultiOutput:
+    """Log output always, plus sound, GPIO (``deploy.gpio``) and the ESP32 unit."""
     outputs: list[AlertOutput] = [LogOutput()]
     if sound:
         section = config["deploy"]["sound"]
@@ -209,4 +248,10 @@ def build_outputs(config: dict[str, Any], *, sound: bool, gpio: bool) -> MultiOu
         )
     if gpio:
         outputs.append(GpioOutput(**config["deploy"]["gpio"]))
+    if esp32:
+        # Imported here because warning_controller sets up the GPIO pins on import.
+        from drowsiness.deploy import warning_controller
+
+        outputs.append(Esp32Output(warning_controller))
     return MultiOutput(outputs)
+

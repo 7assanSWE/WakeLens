@@ -22,6 +22,7 @@ Usage:
         [--camera 0 | --replay LIST.txt ... [--replay-fps 30] [--loop]]
         [--duration-s 600] [--tag NAME] [--condition lighting=day ...]
         [--no-preview] [--no-sound] [--gpio] [--config PATH]
+        [--no-preview] [--no-sound] [--gpio] [--esp32] [--config PATH]
 
 Keys in the preview window: q = quit.
 """
@@ -105,6 +106,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--no-preview", action="store_true", help="No window")
     parser.add_argument("--no-sound", action="store_true", help="No beeps")
     parser.add_argument("--gpio", action="store_true", help="Drive GPIO pins (Jetson)")
+    parser.add_argument(
+        "--esp32", action="store_true", help="Drive the ESP32 warning unit (Jetson)"
+    )
+    parser.add_argument("--config", type=Path, help="Config YAML")
     parser.add_argument("--config", type=Path, help="Config YAML")
     return parser.parse_args(argv)
 
@@ -147,7 +152,7 @@ def main(argv: list[str] | None = None) -> Path:
         camera = ReplayCamera(read_frame_lists(args.replay, frames_dir), loop=args.loop)
     else:
         camera = open_camera(camera_index)
-    outputs = build_outputs(config, sound=not args.no_sound, gpio=args.gpio)
+    outputs = build_outputs(config, sound=not args.no_sound, gpio=args.gpio, esp32=args.esp32)
     log = SessionLog()
     fps: float | None = None
     try:
