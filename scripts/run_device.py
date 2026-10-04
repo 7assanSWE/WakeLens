@@ -21,7 +21,6 @@ Usage:
     python scripts/run_device.py [--dataset nthu_ddd] [--model NAME]
         [--camera 0 | --replay LIST.txt ... [--replay-fps 30] [--loop]]
         [--duration-s 600] [--tag NAME] [--condition lighting=day ...]
-        [--no-preview] [--no-sound] [--gpio] [--config PATH]
         [--no-preview] [--no-sound] [--gpio] [--esp32] [--config PATH]
 
 Keys in the preview window: q = quit.
@@ -29,9 +28,9 @@ Keys in the preview window: q = quit.
 
 from __future__ import annotations
 
-import signal
 import argparse
 import logging
+import signal
 import time
 from datetime import datetime
 from pathlib import Path
@@ -159,7 +158,9 @@ def main(argv: list[str] | None = None) -> Path:
         camera = ReplayCamera(read_frame_lists(args.replay, frames_dir), loop=args.loop)
     else:
         camera = open_camera(camera_index)
-    outputs = build_outputs(config, sound=not args.no_sound, gpio=args.gpio, esp32=args.esp32)
+    outputs = build_outputs(
+        config, sound=not args.no_sound, gpio=args.gpio, esp32=args.esp32
+    )
     log = SessionLog()
     fps: float | None = None
     try:

@@ -13,9 +13,6 @@ import threading
 from collections.abc import Callable, Sequence
 from types import ModuleType
 from typing import Any, Protocol
-import time
-import threading
-
 
 from drowsiness.deploy.alert import AlertLevel
 
@@ -177,6 +174,7 @@ class GpioOutput:
         self.update(AlertLevel.NONE, 0.0)
         self.gpio.cleanup(list(self.pins.values()))
 
+
 STARTUP_PATTERN = (
     (AlertLevel.ALARM, 1.0),
     (AlertLevel.WARNING, 1.0),
@@ -266,6 +264,7 @@ class Esp32Output:
         self.c.stop()
         self.c.cleanup()
 
+
 class MultiOutput:
     """Fans one update out to several outputs."""
 
@@ -285,6 +284,7 @@ class MultiOutput:
                 output.close()
             except Exception:
                 logger.exception("Failed to close %s", type(output).__name__)
+
     def on_calibrated(self) -> None:
         """Tell every output that wants to know that calibration finished."""
         for output in self.outputs:
@@ -314,4 +314,3 @@ def build_outputs(
 
         outputs.append(Esp32Output(warning_controller))
     return MultiOutput(outputs)
-

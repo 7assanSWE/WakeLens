@@ -1,7 +1,4 @@
-"""
-warning_controller.py
-
-Jetson Orin Nano <-> ESP32 warning interface.
+"""Jetson Orin Nano <-> ESP32 warning interface (warning_controller).
 
 Public functions for the AI application:
 
@@ -17,11 +14,10 @@ When the physical STOP button is pressed:
     Jetson blocks new MILD/SEVERE commands for 2 seconds
 """
 
-import time
 import threading
+import time
 
 import Jetson.GPIO as GPIO
-
 
 # ============================================================
 # GPIO CONFIGURATION
@@ -64,41 +60,27 @@ state_lock = threading.Lock()
 # GPIO SETUP
 # ============================================================
 
-GPIO.setup(
-    MILD_PIN,
-    GPIO.OUT,
-    initial=GPIO.LOW
-)
+GPIO.setup(MILD_PIN, GPIO.OUT, initial=GPIO.LOW)
 
-GPIO.setup(
-    SEVERE_PIN,
-    GPIO.OUT,
-    initial=GPIO.LOW
-)
+GPIO.setup(SEVERE_PIN, GPIO.OUT, initial=GPIO.LOW)
 
-GPIO.setup(
-    STOP_COMMAND_PIN,
-    GPIO.OUT,
-    initial=GPIO.LOW
-)
+GPIO.setup(STOP_COMMAND_PIN, GPIO.OUT, initial=GPIO.LOW)
 
-GPIO.setup(
-    STOP_FEEDBACK_PIN,
-    GPIO.IN
-)
+GPIO.setup(STOP_FEEDBACK_PIN, GPIO.IN)
 
 
 # ============================================================
 # INTERNAL FUNCTIONS
 # ============================================================
 
-def _locked_out():
+
+def _locked_out() -> bool:
 
     with state_lock:
         return time.monotonic() < lockout_until
 
 
-def _send_pulse(pin):
+def _send_pulse(pin: int) -> None:
 
     GPIO.output(pin, GPIO.HIGH)
 
@@ -107,23 +89,18 @@ def _send_pulse(pin):
     GPIO.output(pin, GPIO.LOW)
 
 
-def _stop_callback(channel):
+def _stop_callback(channel: int) -> None:
 
     global lockout_until
     global stopped_event
 
     with state_lock:
 
-        lockout_until = (
-            time.monotonic() + STOP_LOCKOUT
-        )
+        lockout_until = time.monotonic() + STOP_LOCKOUT
 
         stopped_event = True
 
-    print(
-        "Physical STOP received from ESP32 - "
-        "warnings blocked for 2 seconds."
-    )
+    print("Physical STOP received from ESP32 - " "warnings blocked for 2 seconds.")
 
 
 # ============================================================
@@ -131,10 +108,7 @@ def _stop_callback(channel):
 # ============================================================
 
 GPIO.add_event_detect(
-    STOP_FEEDBACK_PIN,
-    GPIO.RISING,
-    callback=_stop_callback,
-    bouncetime=100
+    STOP_FEEDBACK_PIN, GPIO.RISING, callback=_stop_callback, bouncetime=100
 )
 
 
@@ -142,14 +116,12 @@ GPIO.add_event_detect(
 # PUBLIC API
 # ============================================================
 
-def mild():
 
+def mild() -> bool:
+    """Pulse MILD to the ESP32; False if the STOP lockout is active."""
     if _locked_out():
 
-        print(
-            "MILD ignored - "
-            "physical STOP lockout active."
-        )
+        print("MILD ignored - " "physical STOP lockout active.")
 
         return False
 
@@ -162,14 +134,11 @@ def mild():
     return True
 
 
-def severe():
-
+def severe() -> bool:
+    """Pulse SEVERE to the ESP32; False if the STOP lockout is active."""
     if _locked_out():
 
-        print(
-            "SEVERE ignored - "
-            "physical STOP lockout active."
-        )
+        print("SEVERE ignored - " "physical STOP lockout active.")
 
         return False
 
@@ -182,8 +151,8 @@ def severe():
     return True
 
 
-def stop():
-
+def stop() -> bool:
+    """Pulse STOP to the ESP32 (always sent)."""
     print("Sending STOP command...")
 
     _send_pulse(STOP_COMMAND_PIN)
@@ -193,8 +162,8 @@ def stop():
     return True
 
 
-def was_stopped():
-
+def was_stopped() -> bool:
+    """True once after each physical STOP press."""
     global stopped_event
 
     with state_lock:
@@ -208,13 +177,13 @@ def was_stopped():
     return False
 
 
-def lockout_active():
-
+def lockout_active() -> bool:
+    """True during the lockout after a physical STOP press."""
     return _locked_out()
 
 
-def cleanup():
-
+def cleanup() -> None:
+    """Drive every output low and release the GPIO pins."""
     GPIO.output(MILD_PIN, GPIO.LOW)
     GPIO.output(SEVERE_PIN, GPIO.LOW)
     GPIO.output(STOP_COMMAND_PIN, GPIO.LOW)
