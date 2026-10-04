@@ -164,6 +164,18 @@ def test_phases_and_calibration_handoff():
     assert results[37].ear_norm == pytest.approx(1.0, abs=0.05)  # 35 is a blink
 
 
+def test_calibration_progress_then_baseline_on_every_running_frame():
+    results = run(make_pipeline(session(40)), 40)
+    assert [r.calibration_elapsed_s for r in results[:3]] == [0.0, 0.1, 0.2]
+    assert results[29].calibration_elapsed_s == pytest.approx(2.9)
+    assert {r.calibration_total_s for r in results} == {CAL_S}
+    assert all(r.baseline is None for r in results[:30])
+
+    accepted = results[30].calibration
+    assert math.isnan(results[30].calibration_elapsed_s)
+    assert all(r.baseline is accepted for r in results[30:])
+
+
 def test_long_eye_closure_raises_the_alarm_without_waiting_for_a_window():
     results = run(make_pipeline(session(150)), 150)
     # Eyes closed from frame 60 (6.0 s); 1.5 s later (frame 75) -> ALARM.
@@ -190,6 +202,7 @@ def test_rejected_calibration_waits_for_a_retry():
     # The retry gets a full 3 s window from frame 40, so it completes at frame 70
     # (not immediately, although video time is already past 3 s).
     assert all(r.phase == CALIBRATING for r in later[:30])
+    assert later[0].calibration_elapsed_s == 0.0  # progress restarts with the retry
     assert later[30].phase == RUNNING
     assert later[30].calibration.is_acceptable
     assert later[30].calibration.total_frames == 30

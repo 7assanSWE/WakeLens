@@ -65,6 +65,11 @@ class FrameResult:
             reading as in the scored window).
         perclos: Fraction of measured frames in the current rolling window
             with closed eyes (NaN before running or without measurements).
+        calibration_elapsed_s: Seconds into the current calibration attempt
+            (NaN outside calibration).
+        calibration_total_s: Length of a calibration attempt in seconds.
+        baseline: The accepted calibration in use (None until calibrated), so
+            its values can be shown on every running frame.
     """
 
     frame_index: int
@@ -80,6 +85,9 @@ class FrameResult:
     landmarks: FrameLandmarks | None = None
     features: dict[str, float] = field(default_factory=dict)
     perclos: float = math.nan
+    calibration_elapsed_s: float = math.nan
+    calibration_total_s: float = math.nan
+    baseline: CalibrationResult | None = None
 
 
 class RealtimePipeline:
@@ -176,6 +184,7 @@ class RealtimePipeline:
         latency = {"landmarks": (time.perf_counter() - tic) * 1000}
         result = FrameResult(frame_index, t_ms, self.phase, landmarks is not None)
         result.landmarks = landmarks
+        result.calibration_total_s = self.calibrator.duration_ms / 1000.0
         result.features = (
             frame_features(landmarks) if landmarks is not None else dict(_NAN_FEATURES)
         )
@@ -187,6 +196,7 @@ class RealtimePipeline:
         if self.phase == CALIBRATING:
             if self._calibration_start_ms is None:
                 self._calibration_start_ms = t_ms
+            result.calibration_elapsed_s = (t_ms - self._calibration_start_ms) / 1000
             # The calibrator's window is measured from where calibration began.
             if self.calibrator.add(t_ms - self._calibration_start_ms, landmarks):
                 self.calibration = self.calibrator.result()
@@ -198,6 +208,9 @@ class RealtimePipeline:
                 result.latency_ms = latency
                 return result
             result.phase = RUNNING  # this frame opens the running phase
+            result.calibration_elapsed_s = math.nan
+
+        result.baseline = self.calibration
 
         tic = time.perf_counter()
         values, face, held = self._features(landmarks)
