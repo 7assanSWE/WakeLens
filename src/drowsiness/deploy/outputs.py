@@ -13,6 +13,9 @@ import threading
 from collections.abc import Callable, Sequence
 from types import ModuleType
 from typing import Any, Protocol
+import time
+import threading
+
 
 from drowsiness.deploy.alert import AlertLevel
 
@@ -174,21 +177,77 @@ class GpioOutput:
         self.update(AlertLevel.NONE, 0.0)
         self.gpio.cleanup(list(self.pins.values()))
 
+STARTUP_PATTERN = (
+    (AlertLevel.ALARM, 1.0),
+    (AlertLevel.WARNING, 1.0),
+    (AlertLevel.ALARM, 1.0),
+)
+READY_PATTERN = ((AlertLevel.WARNING, 3.0),)
+
+
 class Esp32Output:
     """Turns alert-level changes into warning_controller pulses (mild/severe/stop).
 
-    A physical STOP press silences the current alert: nothing is re-sent until
-    the level escalates beyond it or returns to NONE.
+    Also plays two indicator patterns on the ESP32: STARTUP_PATTERN when it is
+    created (the detector is on) and READY_PATTERN when calibration finishes.
+    A real alert interrupts a pattern. A physical STOP press silences the current
+    alert: nothing is re-sent until the level escalates beyond it or returns to NONE.
     """
 
+    PULSE_S = 0.1  # how long warning_controller holds one command pulse
+
     def __init__(self, controller: Any) -> None:  # noqa: ANN401
-        """Wrap the warning_controller module."""
+        """Wrap the warning_controller module and play the startup pattern."""
         self.c = controller
         self._sent = AlertLevel.NONE  # what the ESP32 was last told
         self._silenced = AlertLevel.NONE  # level acknowledged by the STOP button
+        self._playing = threading.Event()  # set while an indicator pattern plays
+        self._abort = threading.Event()  # set to cut a pattern short
+        self._thread: threading.Thread | None = None
+        self._announce(STARTUP_PATTERN)
+
+    def _command(self, level: AlertLevel) -> bool:
+        send = {
+            AlertLevel.NONE: self.c.stop,
+            AlertLevel.WARNING: self.c.mild,
+            AlertLevel.ALARM: self.c.severe,
+        }[level]
+        return send()
+
+    def _announce(self, pattern: tuple[tuple[AlertLevel, float], ...]) -> None:
+        self._end_pattern()
+        self._abort.clear()
+        self._playing.set()
+        self._thread = threading.Thread(target=self._play, args=(pattern,), daemon=True)
+        self._thread.start()
+
+    def _play(self, pattern: tuple[tuple[AlertLevel, float], ...]) -> None:
+        try:
+            for level, seconds in pattern:
+                self._command(level)
+                self._abort.wait(max(seconds - self.PULSE_S, 0.0))
+                self._command(AlertLevel.NONE)
+                if self._abort.is_set():
+                    break
+        finally:
+            self._sent = AlertLevel.NONE
+            self._playing.clear()
+
+    def _end_pattern(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            self._abort.set()
+            self._thread.join()
+
+    def on_calibrated(self) -> None:
+        """Signal on the ESP32 that calibration finished and detection is live."""
+        self._announce(READY_PATTERN)
 
     def update(self, level: AlertLevel, t_s: float) -> None:
         """Send a command only when the target level differs from the last one sent."""
+        if self._playing.is_set():
+            if level == AlertLevel.NONE:
+                return  # let the indicator finish
+            self._end_pattern()  # a real alert takes over
         if self.c.was_stopped():
             self._silenced, self._sent = level, AlertLevel.NONE
         if level == AlertLevel.NONE:
@@ -198,19 +257,14 @@ class Esp32Output:
             return
         if target != AlertLevel.NONE and self.c.lockout_active():
             return  # retry next frame, once the 2 s lockout ends
-        send = {
-            AlertLevel.NONE: self.c.stop,
-            AlertLevel.WARNING: self.c.mild,
-            AlertLevel.ALARM: self.c.severe,
-        }[target]
-        if send():
+        if self._command(target):
             self._sent = target
 
     def close(self) -> None:
-        """Silence the ESP32 and release the pins."""
+        """Cut any pattern, silence the ESP32 and release the pins."""
+        self._end_pattern()
         self.c.stop()
         self.c.cleanup()
-
 
 class MultiOutput:
     """Fans one update out to several outputs."""
@@ -231,6 +285,12 @@ class MultiOutput:
                 output.close()
             except Exception:
                 logger.exception("Failed to close %s", type(output).__name__)
+    def on_calibrated(self) -> None:
+        """Tell every output that wants to know that calibration finished."""
+        for output in self.outputs:
+            hook = getattr(output, "on_calibrated", None)
+            if hook is not None:
+                hook()
 
 
 def build_outputs(

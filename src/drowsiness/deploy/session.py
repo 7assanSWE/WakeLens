@@ -165,6 +165,7 @@ def run_live_session(
                 logger.info(
                     "Calibrated: baseline EAR %.3f", result.calibration.ear_baseline
                 )
+                outputs.on_calibrated()
         if result.score is not None:
             last_score = result.score
         outputs.update(result.level, result.t_ms / 1000.0)
