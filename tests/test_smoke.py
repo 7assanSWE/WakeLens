@@ -5,6 +5,9 @@ import pytest
 
 import drowsiness
 
+# Modules that drive board hardware as soon as they are imported.
+BOARD_ONLY = {"drowsiness.deploy.warning_controller": "Jetson.GPIO"}
+
 EXPECTED_SUBPACKAGES = [
     "landmarks",
     "features",
@@ -17,6 +20,14 @@ EXPECTED_SUBPACKAGES = [
     "deploy",
     "collection",
 ]
+
+
+def _importable(name: str) -> bool:
+    try:
+        importlib.import_module(name)
+    except Exception:  # Jetson.GPIO raises various errors off the board
+        return False
+    return True
 
 
 @pytest.mark.parametrize("name", EXPECTED_SUBPACKAGES)
@@ -32,4 +43,6 @@ def test_every_module_under_drowsiness_imports():
     ]
     assert found, "no modules discovered under drowsiness"
     for name in found:
+        if name in BOARD_ONLY and not _importable(BOARD_ONLY[name]):
+            continue  # not on a Jetson
         importlib.import_module(name)

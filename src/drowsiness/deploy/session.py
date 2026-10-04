@@ -165,7 +165,10 @@ def run_live_session(
                 logger.info(
                     "Calibrated: baseline EAR %.3f", result.calibration.ear_baseline
                 )
-                outputs.on_calibrated()
+                # Optional hook (the ESP32 plays its "ready" pattern).
+                on_calibrated = getattr(outputs, "on_calibrated", None)
+                if on_calibrated is not None:
+                    on_calibrated()
         if result.score is not None:
             last_score = result.score
         outputs.update(result.level, result.t_ms / 1000.0)
