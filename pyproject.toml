@@ -5,6 +5,7 @@ description = "Camera-based driver drowsiness detection: landmarks, features, ca
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 dependencies = [
+    "jetson-gpio>=2.1.13",
     "joblib==1.6.0",
     "mediapipe==1.0.1",
     "numpy==2.4.6",

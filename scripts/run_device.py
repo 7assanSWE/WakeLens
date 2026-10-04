@@ -29,6 +29,7 @@ Keys in the preview window: q = quit.
 
 from __future__ import annotations
 
+import signal
 import argparse
 import logging
 import time
@@ -110,7 +111,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--esp32", action="store_true", help="Drive the ESP32 warning unit (Jetson)"
     )
     parser.add_argument("--config", type=Path, help="Config YAML")
-    parser.add_argument("--config", type=Path, help="Config YAML")
     return parser.parse_args(argv)
 
 
@@ -122,6 +122,13 @@ def main(argv: list[str] | None = None) -> Path:
         RuntimeError: If the camera cannot be opened.
     """
     args = parse_args(argv)
+    stop_requested = {"flag": False}
+
+    def _request_stop(*_: object) -> None:
+        stop_requested["flag"] = True
+
+    signal.signal(signal.SIGINT, _request_stop)
+    signal.signal(signal.SIGTERM, _request_stop)
     logging.basicConfig(
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
@@ -185,6 +192,7 @@ def main(argv: list[str] | None = None) -> Path:
                 new_calibrator=lambda: LiveCalibrator.from_config(config),
                 max_attempts=require(config, "recording.max_calibration_attempts"),
                 duration_s=args.duration_s,
+                stop_when=lambda _index: stop_requested["flag"],
                 show=None if args.no_preview else show_frame,
             )
     finally:

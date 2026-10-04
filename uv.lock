@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.11.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -207,7 +207,9 @@ wheels = [
 name = "drowsiness-detector"
 version = "0.1.0"
 source = { editable = "." }
+default-groups = ["dev", "train"]
 dependencies = [
+    { name = "jetson-gpio" },
     { name = "joblib" },
     { name = "mediapipe" },
     { name = "numpy" },
@@ -231,6 +233,7 @@ train = [
 
 [package.metadata]
 requires-dist = [
+    { name = "jetson-gpio", specifier = ">=2.1.13" },
     { name = "joblib", specifier = "==1.6.0" },
     { name = "mediapipe", specifier = "==1.0.1" },
     { name = "numpy", specifier = "==2.4.6" },
@@ -301,6 +304,12 @@ sdist = { url = "https://files.pythonhosted.org/packages/72/34/14ca021ce8e5dfedc
 wheels = [
     { url = "https://files.pythonhosted.org/packages/cb/b1/3846dd7f199d53cb17f49cba7e651e9ce294d8497c8c150530ed11865bb8/iniconfig-2.3.0-py3-none-any.whl", hash = "sha256:f631c04d2c48c52b84d0d0549c99ff3859c98df65b3101406327ecc7d53fbf12", size = 7484, upload-time = "2025-10-18T21:55:41.639Z" },
 ]
+
+[[package]]
+name = "jetson-gpio"
+version = "2.1.13"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ab/02/bc497bd9aabf390785bac5feeeb3e070e539912ed835ff3b41daa3c7c1fb/jetson_gpio-2.1.13.tar.gz", hash = "sha256:45d4b1de074497d51227929e654bd51bf7fd96f006a7be702dc07a78968a8b66", size = 37716, upload-time = "2026-07-27T15:22:40.664Z" }
 
 [[package]]
 name = "jinja2"
