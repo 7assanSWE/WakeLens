@@ -48,10 +48,18 @@ def _num(value: float | None, digits: int = 2) -> str:
 
 
 def format_metrics(result: FrameResult, last_score: float | None) -> str:
-    """One terminal line: time, phase, EAR, PERCLOS, closure, MAR, pose, score."""
+    """One terminal line: time, phase, EAR, PERCLOS, closure, MAR, pose, score.
+
+    While calibrating, the phase shows the progress (``calibrating 12.3/30s``).
+    """
     f = result.features
+    phase = result.phase[:11]
+    if not math.isnan(result.calibration_elapsed_s):
+        phase += (
+            f" {result.calibration_elapsed_s:4.1f}/{result.calibration_total_s:.0f}s"
+        )
     return (
-        f"t={result.t_ms / 1000:6.1f}s {result.phase[:11]:11s} "
+        f"t={result.t_ms / 1000:6.1f}s {phase:11s} "
         f"face={'yes' if result.face else 'NO '} | "
         f"EAR L {_num(f.get('ear_left'))} R {_num(f.get('ear_right'))} "
         f"mean {_num(f.get('ear'))} norm {_num(result.ear_norm)} | "

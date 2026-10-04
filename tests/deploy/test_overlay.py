@@ -59,3 +59,9 @@ def test_format_metrics_missing_values_show_dashes():
     )
     line = format_metrics(result, None)
     assert "face=NO" in line and "norm   -  " in line and "score   -  " in line
+
+
+def test_format_metrics_shows_calibration_progress():
+    result = FrameResult(37, 3_700, "calibrating", True)
+    result.calibration_elapsed_s, result.calibration_total_s = 3.7, 30.0
+    assert "calibrating  3.7/30s face=yes" in format_metrics(result, None)

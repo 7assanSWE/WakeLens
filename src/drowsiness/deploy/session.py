@@ -53,6 +53,31 @@ class SessionLog:
     stop_reason: str = ""
 
 
+def progress_bar(fraction: float, width: int = 20) -> str:
+    """A text progress bar such as ``[#####...............]  25%``."""
+    fraction = min(max(fraction, 0.0), 1.0)
+    filled = round(fraction * width)
+    return f"[{'#' * filled}{'.' * (width - filled)}] {fraction:4.0%}"
+
+
+def calibration_progress(result: FrameResult) -> str:
+    """``12.3 / 30 s [######..............]  41%`` for a calibrating frame."""
+    elapsed, total = result.calibration_elapsed_s, result.calibration_total_s
+    if math.isnan(elapsed) or not total > 0:
+        return ""
+    return f"{elapsed:4.1f} / {total:.0f} s {progress_bar(elapsed / total)}"
+
+
+def baseline_line(result: FrameResult) -> str:
+    """The calibrated baseline values, e.g. ``baseline EAR 0.281   MAR 0.312``."""
+    if result.baseline is None:
+        return ""
+    return (
+        f"baseline EAR {result.baseline.ear_baseline:.3f}   "
+        f"MAR {result.baseline.mar_baseline:.3f}"
+    )
+
+
 def status_lines(
     result: FrameResult, last_score: float | None, fps: float
 ) -> list[str]:
@@ -60,7 +85,7 @@ def status_lines(
     if result.phase == CALIBRATING:
         return [
             "CALIBRATING - look straight ahead, eyes open, keep still",
-            f"{result.t_ms / 1000:5.1f} s   face "
+            f"{calibration_progress(result)}   face "
             f"{'OK' if result.face else 'NOT FOUND'}",
         ]
     if result.phase == CALIBRATION_FAILED:
@@ -68,10 +93,13 @@ def status_lines(
     score = "-" if last_score is None else f"{last_score:.2f}"
     ear = "-" if math.isnan(result.ear_norm) else f"{result.ear_norm:.2f}"
     closure = "-" if math.isnan(result.closure_s) else f"{result.closure_s:.1f} s"
-    return [
+    lines = [
         f"{result.level.name}   drowsiness score {score}",
         f"eye openness {ear}   eyes closed {closure}   {fps:.0f} fps",
     ]
+    if result.baseline is not None:
+        lines.append(baseline_line(result))
+    return lines
 
 
 def show_frame(frame: np.ndarray, lines: list[str], level: AlertLevel) -> str | None:

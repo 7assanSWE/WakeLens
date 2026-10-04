@@ -2,10 +2,12 @@ import json
 
 import numpy as np
 
+from drowsiness.calibration.baseline import CalibrationResult
 from drowsiness.calibration.live import LiveCalibrator
 from drowsiness.deploy.alert import AlertController, AlertLevel, AlertPolicy
 from drowsiness.deploy.pipeline import FrameResult, RealtimePipeline
 from drowsiness.deploy.session import (
+    progress_bar,
     run_live_session,
     status_lines,
     write_session_logs,
@@ -114,6 +116,27 @@ def test_status_lines():
         "CALIBRATING"
         in status_lines(FrameResult(1, 100, "calibrating", False), None, 25)[0]
     )
+
+
+def test_progress_bar():
+    assert progress_bar(0.0, width=4) == "[....]   0%"
+    assert progress_bar(0.5, width=4) == "[##..]  50%"
+    assert progress_bar(1.7, width=4) == "[####] 100%"
+
+
+def test_status_lines_show_calibration_progress():
+    calibrating = FrameResult(120, 12_000, "calibrating", True)
+    calibrating.calibration_elapsed_s, calibrating.calibration_total_s = 12.0, 30.0
+    lines = status_lines(calibrating, None, 25)
+    assert lines[0].startswith("CALIBRATING")
+    assert lines[1] == "12.0 / 30 s [########............]  40%   face OK"
+
+
+def test_status_lines_keep_the_baseline_on_screen():
+    running = FrameResult(400, 40_000, "running", True, ear_norm=1.0, closure_s=0.0)
+    running.baseline = CalibrationResult(0.2814, 0.3123, 0.02, 0.07, 300, 300, ())
+    lines = status_lines(running, 0.1, 25)
+    assert lines[-1] == "baseline EAR 0.281   MAR 0.312"
 
 
 def test_frame_limit_annotations_and_prompts():
