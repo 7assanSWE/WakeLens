@@ -2,7 +2,7 @@
 
 Thin wrappers that give scikit-learn / XGBoost estimators the
 :class:`WindowClassifier` interface. All are seeded, weight the classes to
-balance them, and read only :data:`MODEL_FEATURES`.
+balance them, and read only :data:`LEARNED_FEATURES` (no head pose).
 """
 
 from __future__ import annotations
@@ -20,11 +20,13 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
-from drowsiness.models.base import MODEL_FEATURES, WindowClassifier, check_xy
+from drowsiness.models.base import LEARNED_FEATURES, WindowClassifier, check_xy
 
 
 class SklearnWindowClassifier(WindowClassifier):
     """Adapts an estimator with ``fit``/``predict_proba`` to the ladder interface."""
+
+    input_features = LEARNED_FEATURES
 
     def __init__(
         self,
@@ -39,7 +41,7 @@ class SklearnWindowClassifier(WindowClassifier):
         self._fitted = False
 
     def _features(self, X: pd.DataFrame) -> pd.DataFrame:
-        return X[list(MODEL_FEATURES)].astype(np.float64)
+        return X[list(self.input_features)].astype(np.float64)
 
     def fit(self, X: pd.DataFrame, y: np.ndarray) -> Self:
         """Fit on the model features.

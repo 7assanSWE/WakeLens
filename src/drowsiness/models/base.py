@@ -18,6 +18,24 @@ MODEL_FEATURES: tuple[str, ...] = tuple(
     name for name in STAT_NAMES if name not in ("valid_fraction", "held_fraction")
 )
 
+# Head-pose statistics left out of the learned models. On NTHU-DDD they are
+# shortcuts, not drowsiness: the "alert" recordings are scripted with talking
+# and looking around (yaw/roll variance ~35-40) while drowsy ones keep the head
+# still (~1-2), so a still, attentive driver scored as drowsy; and the mean
+# angles encode where the dataset's camera sat (about -24 deg yaw). The rule
+# baselines still see them (the hand rule's nod indicator uses pitch_var).
+HEAD_POSE_FEATURES: tuple[str, ...] = (
+    "yaw_mean",
+    "yaw_var",
+    "pitch_mean",
+    "pitch_var",
+    "roll_mean",
+    "roll_var",
+)
+LEARNED_FEATURES: tuple[str, ...] = tuple(
+    name for name in MODEL_FEATURES if name not in HEAD_POSE_FEATURES
+)
+
 
 def check_xy(X: pd.DataFrame, y: np.ndarray | None = None) -> np.ndarray | None:
     """Validate a feature table (and labels, if given) for fit/score.
@@ -49,6 +67,7 @@ class WindowClassifier(ABC):
     """
 
     name: str = "window_classifier"
+    input_features: tuple[str, ...] = MODEL_FEATURES  # columns the model reads
 
     @abstractmethod
     def fit(self, X: pd.DataFrame, y: np.ndarray) -> Self:
