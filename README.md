@@ -153,6 +153,12 @@ not touched:
 | 2 | Hand-tuned rule: weighted EAR / PERCLOS / closure / yawn / nod indicators (`models.hand_rule`) |
 | 3–5 | Logistic regression, random forest, XGBoost, each grid-searched on validation (`models.<name>` grids, `models.selection_metric`) |
 
+The learned models (rungs 3–5) read only the eye and mouth statistics (`LEARNED_FEATURES` in
+`src/drowsiness/models/base.py`), not head pose. In NTHU-DDD the alert recordings are scripted with
+talking and looking around while drowsy drivers keep their head still, and the camera sits about
+24° to the side; with head pose, the model learned "still head = drowsy" and kept a still, attentive
+driver in front of a webcam in ALARM. The rule baselines still use head pitch for nodding.
+
 Outputs: `reports/<dataset>/baseline_comparison.csv` (one row per rung: accuracy, precision,
 recall, specificity, F1, FPR, FNR, ROC-AUC, PR-AUC, confusion counts, seed, split file),
 `reports/<dataset>/hparam_search.csv`, and fitted models in `data/models/<dataset>/`.
@@ -255,7 +261,7 @@ uv run python scripts/run_train_nn.py --dataset nthu_ddd
 It adds a `temporal_cnn` row to `baseline_comparison.csv`, saves an INT8 numpy export (checked
 like the others) and writes `reports/<dataset>/model_decision.md`: the network is only promoted,
 and deployable, if it beats the best classical rung by `models.temporal_nn.promotion_margin`.
-On NTHU-DDD it was not promoted (validation ROC-AUC 0.860 vs 0.976).
+On NTHU-DDD it was not promoted (validation ROC-AUC 0.860 vs 0.979).
 
 **On the Jetson** — the device needs no PyTorch, scikit-learn model files or training data:
 
