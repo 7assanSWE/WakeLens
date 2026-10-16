@@ -128,7 +128,11 @@ deploy: # real-time pipeline (Phase 11): scripts/run_device.py
     windows_to_clear: 2 # consecutive non-drowsy windows to clear an alert
     escalate_after_s: 10 # continued drowsiness this long after WARNING -> ALARM
     eyes_closed_alarm_s: 2.0 # eyes closed this long -> immediate ALARM
-    alarm_min_s: 3.0 # an eyes-closed ALARM lasts at least this long
+    alarm_min_s: 3.0 # an eye-closure WARNING or ALARM lasts at least this long
+    # Eyes closed this long -> immediate WARNING (null: off). From
+    # scripts/analyze_eye_closures.py: on NTHU-DDD, 0.8 s fires ~3-5x more often in
+    # drowsy than in alert footage, but ~58-135 times/h in alert footage (upper bound).
+    eyes_closed_warning_s: 0.8
   sound: # laptop / speaker beeps (scripts/run_device.py --no-sound to mute)
     warning_every_s: 3.0
     alarm_every_s: 0.7
