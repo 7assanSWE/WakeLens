@@ -254,7 +254,12 @@ class ExportedModel(WindowClassifier):
             arrays = {k: data[k] for k in data.files if k != "meta"}
         return cls(meta, arrays)
 
-    def fit(self, X: pd.DataFrame, y: np.ndarray) -> Self:
+    def fit(
+        self,
+        X: pd.DataFrame,
+        y: np.ndarray,
+        sample_weight: np.ndarray | None = None,
+    ) -> Self:
         """Exported models are fixed; refitting is an error."""
         raise NotImplementedError("Exported models cannot be refit")
 

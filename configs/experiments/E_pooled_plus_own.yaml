@@ -1,0 +1,11 @@
+# Run E: the best recipe plus a targeted local cohort recorded on the
+# deployment camera (scripts/record_session.py). Keep the final-test local
+# drivers OUT of this dataset: they must never be used for training.
+# Question: does added local data fix a measured failure (night tracking,
+# talking false alarms)?
+name: E_pooled_plus_own
+description: Pooled NTHU videos + UTA-RLDD + local deployment-camera cohort
+train: [nthu_video, uta_rldd, own]
+test: [nthu_video, uta_rldd, own]
+config_overrides:
+  cv: { weighting: source_subject }

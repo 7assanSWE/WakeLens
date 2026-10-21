@@ -51,8 +51,17 @@ class WindowClassifier(ABC):
     name: str = "window_classifier"
 
     @abstractmethod
-    def fit(self, X: pd.DataFrame, y: np.ndarray) -> Self:
-        """Fit on training windows (``X`` has :data:`MODEL_FEATURES`)."""
+    def fit(
+        self,
+        X: pd.DataFrame,
+        y: np.ndarray,
+        sample_weight: np.ndarray | None = None,
+    ) -> Self:
+        """Fit on training windows (``X`` has :data:`MODEL_FEATURES`).
+
+        ``sample_weight`` (one per row) is honored by the learned models and
+        ignored by the baselines, which have nothing to weigh.
+        """
 
     @abstractmethod
     def predict_scores(self, X: pd.DataFrame) -> np.ndarray:

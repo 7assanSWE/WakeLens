@@ -1,0 +1,7 @@
+# Run A: the original four-subject Kaggle NTHU subset, evaluated by
+# leave-one-subject-out CV instead of one validation and one test subject.
+# Question: does the evaluation method alone change the baseline picture?
+name: A_baseline_audited
+description: Kaggle NTHU-DDD subset (4 subjects), subject-grouped CV
+train: [nthu_ddd]
+test: [nthu_ddd]

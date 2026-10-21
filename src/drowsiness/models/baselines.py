@@ -35,7 +35,12 @@ class MajorityClassBaseline(WindowClassifier):
         """Create an unfitted baseline."""
         self.drowsy_rate: float | None = None
 
-    def fit(self, X: pd.DataFrame, y: np.ndarray) -> Self:
+    def fit(
+        self,
+        X: pd.DataFrame,
+        y: np.ndarray,
+        sample_weight: np.ndarray | None = None,
+    ) -> Self:
         """Record the fraction of drowsy training windows."""
         y = check_xy(X, y)
         self.drowsy_rate = float(y.mean())
@@ -72,7 +77,12 @@ class EarThresholdBaseline(WindowClassifier):
         self.scale = scale
         self.threshold: float | None = None
 
-    def fit(self, X: pd.DataFrame, y: np.ndarray) -> Self:
+    def fit(
+        self,
+        X: pd.DataFrame,
+        y: np.ndarray,
+        sample_weight: np.ndarray | None = None,
+    ) -> Self:
         """Pick the threshold with the best Youden's J on the training data."""
         y = check_xy(X, y)
         if len(np.unique(y)) < 2:
@@ -157,7 +167,12 @@ class HandTunedRule(WindowClassifier):
         weights = section.pop("weights")
         return cls(section, weights)
 
-    def fit(self, X: pd.DataFrame, y: np.ndarray) -> Self:
+    def fit(
+        self,
+        X: pd.DataFrame,
+        y: np.ndarray,
+        sample_weight: np.ndarray | None = None,
+    ) -> Self:
         """No-op (hand-tuned), but validates the inputs like every other rung."""
         check_xy(X, y)
         return self
