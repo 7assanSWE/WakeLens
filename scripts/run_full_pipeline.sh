@@ -28,11 +28,23 @@ set -euo pipefail
 # ----------------------------------------------------------------- LINKS -----
 # UTA Real-Life Drowsiness Dataset (60 subjects, 180 videos, ~111 GB).
 UTA_SITE_URL="https://sites.google.com/view/utarldd/home"
-# Drive folder linked from the UTA site. NOT verified from the build
-# environment: if the download fails or comes back incomplete, open
-# UTA_SITE_URL, copy the current Drive link and rerun with
-# UTA_DRIVE_FOLDER_URL=<link>.
+# Drive folder linked from the UTA site (listing verified 2026-10-21: the ten
+# fold zips below). If Google moves them, open UTA_SITE_URL, copy the current
+# folder link and rerun with UTA_DRIVE_FOLDER_URL=<link>.
 UTA_DRIVE_FOLDER_URL="${UTA_DRIVE_FOLDER_URL:-https://drive.google.com/drive/folders/1d_QwgpMXnLY_FmLYXDn7TLcw0D-svXEl}"
+# Google Drive file ID of each fold zip in that folder.
+UTA_ZIPS=(
+  "Fold1_part1.zip 16x8afSOwfbdGAjUbfRFvwGj1ie8Lf5Do"
+  "Fold1_part2.zip 1qPoJ06jeznytP_BGJ25hxdQy7eYTTjyk"
+  "Fold2_part1.zip 12uVMVLv_kRXzQb4QDdru9RK3G9hzfpPQ"
+  "Fold2_part2.zip 1nYGUpqE3x5ZeRLgDeMlUN4K_ccPjM2pe"
+  "Fold3_part1.zip 1-JhE5TfkNyr4UbQk6PSkkpI7z-SChkWS"
+  "Fold3_part2.zip 1LZU5KfJkFMj2pIkGwb3RjHDazoUfxSYQ"
+  "Fold4_part1.zip 1IYKdrjvawf90bG_cfeoWA4rZSymllFbD"
+  "Fold4_part2.zip 1zJlASBwABBgVSULQLiia0R_Eqar8_B3D"
+  "Fold5_part1.zip 16w30wEgcAbaUr4gx9o4sl_2TbIunD5yA"
+  "Fold5_part2.zip 1loOQE1-hoNM5dIOjXHI2Ss5NjjoPZcX6"
+)
 # Third-party Kaggle mirror, used only if Drive fails (needs a Kaggle API token).
 UTA_KAGGLE_DATASET="rishab260/uta-reallife-drowsiness-dataset"
 UTA_KAGGLE_URL="https://www.kaggle.com/datasets/${UTA_KAGGLE_DATASET}"
@@ -102,36 +114,60 @@ stage_setup() {
     die "libEGL missing (MediaPipe needs it): sudo apt-get install -y libegl1 libgles2"
   local free_gb
   free_gb=$(df -BG --output=avail . | tail -1 | tr -dc 0-9)
-  [ "$free_gb" -ge 250 ] || log "WARNING: ${free_gb} GB free; plan for ~300 GB (zips + videos + features)"
+  [ "$free_gb" -ge 150 ] || log "WARNING: ${free_gb} GB free; plan for ~150 GB (videos ~111 GB + one zip + features)"
   git fetch origin "$BRANCH" && git checkout "$BRANCH" && git pull --ff-only origin "$BRANCH"
   uv sync
   log "Face model: $FACE_MODEL_URL"
   uv run python scripts/download_models.py
 }
 
+# Download one zip, unzip it, delete it: peak disk use stays near the
+# videos' size (~111 GB) instead of zips + videos (~222 GB). Finished parts
+# leave a .done marker, so a rerun resumes where it stopped.
+fetch_uta_zip() {
+  local name="$1" id="$2" zips="$UTA_RAW/zips"
+  local marker="$zips/${name%.zip}.done"
+  if [ -f "$marker" ]; then log "$name already unpacked"; return; fi
+  if [ -f "$zips/$name" ] && unzip -tq "$zips/$name" >/dev/null 2>&1; then
+    log "$name already downloaded"
+  else
+    log "Downloading $name"
+    uvx gdown --continue --retries 5 --timeout 300 "https://drive.google.com/uc?id=$id" -O "$zips/$name" ||
+      return 1
+  fi
+  unzip -tq "$zips/$name" >/dev/null || { rm -f "$zips/$name"; die "$name is corrupt; rerun to download it again"; }
+  log "Unzipping $name"
+  rm -rf "$UTA_RAW/unzipped" && mkdir -p "$UTA_RAW/unzipped"
+  unzip -q -n "$zips/$name" -d "$UTA_RAW/unzipped"
+  collect_folds "$UTA_RAW/unzipped"
+  rm -rf "$UTA_RAW/unzipped" "${zips:?}/${name:?}"
+  touch "$marker"
+}
+
 stage_download() {
   if [ -d "$UTA_VIDEOS" ] && check_uta_layout; then
     log "UTA-RLDD already in $UTA_VIDEOS"
   else
-    log "Downloading UTA-RLDD from Google Drive: $UTA_DRIVE_FOLDER_URL"
+    log "Downloading UTA-RLDD (10 zips, ~111 GB) from $UTA_DRIVE_FOLDER_URL"
     mkdir -p "$UTA_RAW/zips"
-    if ! uvx gdown --folder --remaining-ok "$UTA_DRIVE_FOLDER_URL" -O "$UTA_RAW/zips"; then
-      log "Google Drive download failed (quota or moved link)."
+    local entry failed=()
+    # Drive's quota is per file: try every zip, then report the blocked ones.
+    for entry in "${UTA_ZIPS[@]}"; do
+      # shellcheck disable=SC2086
+      fetch_uta_zip $entry || failed+=("${entry%% *}")
+    done
+    if [ "${#failed[@]}" -gt 0 ]; then
+      log "Google Drive refused: ${failed[*]} (per-file download quota; it resets within 24 h)."
       if [ -n "${KAGGLE_USERNAME:-}" ] || [ -f ~/.kaggle/kaggle.json ]; then
         log "Falling back to the Kaggle mirror: $UTA_KAGGLE_URL"
-        uvx kaggle datasets download -d "$UTA_KAGGLE_DATASET" -p "$UTA_RAW/zips"
+        uvx kaggle datasets download -d "$UTA_KAGGLE_DATASET" -p "$UTA_RAW/zips" --unzip
+        collect_folds "$UTA_RAW/zips"
       else
-        die "Get the current link from $UTA_SITE_URL and rerun with UTA_DRIVE_FOLDER_URL=<link>, or set KAGGLE_USERNAME/KAGGLE_KEY for $UTA_KAGGLE_URL"
+        die "Rerun this stage in a few hours (finished parts are kept), or download ${failed[*]} in a browser into $UTA_RAW/zips/ and rerun, or get the current link from $UTA_SITE_URL, or set KAGGLE_USERNAME/KAGGLE_KEY for $UTA_KAGGLE_URL"
       fi
     fi
-    log "Unzipping"
-    mkdir -p "$UTA_RAW/unzipped"
-    find "$UTA_RAW/zips" -type f -iname '*.zip' -print0 |
-      while IFS= read -r -d '' z; do unzip -q -n "$z" -d "$UTA_RAW/unzipped"; done
-    collect_folds "$UTA_RAW/unzipped"
-    collect_folds "$UTA_RAW/zips"   # folders gdown saved unzipped
     check_uta_layout || die "UTA-RLDD is incomplete in $UTA_VIDEOS (expected 5 folds, 60 subjects). Check the download against $UTA_SITE_URL"
-    log "UTA-RLDD ready. Delete $UTA_RAW/zips and $UTA_RAW/unzipped to free ~110 GB once training works."
+    log "UTA-RLDD ready in $UTA_VIDEOS"
   fi
   if have_nthu; then
     log "NTHU-DDD videos found in $NTHU_VIDEOS"
