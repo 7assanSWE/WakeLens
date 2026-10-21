@@ -217,6 +217,19 @@ with the original videos, because they hold the same people. Each prepare script
 `manifest.json` with the source, the license note and the file inventory (`--checksums` adds SHA-256). Never
 commit or publish frames: only some UTA participants allowed their faces to be shown.
 
+**On a server, one script does everything below**: `scripts/run_full_pipeline.sh`. The
+dataset links, the Kaggle mirror fallback and the push target are at the top of the script.
+It covers setup, download, prepare, extract, windows, train, experiments, export (including the
+tuned threshold), and commit and push. Run it inside `tmux`:
+
+```bash
+bash scripts/run_full_pipeline.sh pilot   # optional: 3 subjects, 5 minutes each, to check first
+bash scripts/run_full_pipeline.sh         # every stage; or name stages, e.g. "train experiments"
+```
+
+NTHU-DDD videos are only available under license, so the script cannot download them. Copy them
+in by hand; without them it trains on UTA-RLDD alone. The steps the script runs are:
+
 **1. Pilot first** (a few subjects, the first 5 minutes of each video). Check landmark coverage
 (`extraction_summary.csv`), the frame rates and the labels before spending hours on the full run:
 
