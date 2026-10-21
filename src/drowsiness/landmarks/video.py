@@ -137,6 +137,7 @@ def extract_video(
     *,
     fps: float | None = None,
     warn_failure_rate: float = 0.2,
+    max_frames: int | None = None,
 ) -> tuple[pd.DataFrame, ExtractionStats]:
     """Extract landmarks from every frame of a video.
 
@@ -150,6 +151,7 @@ def extract_video(
         extractor: Frame extractor, typically a video-mode LandmarkExtractor.
         fps: Frame rate override; required if the container reports none.
         warn_failure_rate: Log a warning above this detection-failure rate.
+        max_frames: Stop after this many frames (pilot runs); None = all.
 
     Returns:
         The landmark table and the extraction stats.
@@ -168,12 +170,17 @@ def extract_video(
         raise ValueError(f"OpenCV could not open video: {video_path}")
 
     def frames() -> Iterator[np.ndarray]:
-        while True:
+        count = 0
+        while max_frames is None or count < max_frames:
+            count += 1
             ok, frame = capture.read()
             if not ok:
                 return
             yield frame
 
+    reported = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    if max_frames is not None:
+        reported = min(reported, max_frames)
     try:
         fps = _check_fps(
             float(capture.get(cv2.CAP_PROP_FPS)) if fps is None else fps, video_path
@@ -183,8 +190,30 @@ def extract_video(
             extractor,
             source=str(video_path),
             fps=fps,
-            reported=int(capture.get(cv2.CAP_PROP_FRAME_COUNT)),
+            reported=reported,
             warn_failure_rate=warn_failure_rate,
+        )
+    finally:
+        capture.release()
+
+
+def probe_video(video_path: str | Path) -> tuple[float, int]:
+    """Container frame rate and frame count of a video, without decoding it.
+
+    Raises:
+        FileNotFoundError: If the video does not exist.
+        ValueError: If OpenCV cannot open it.
+    """
+    video_path = Path(video_path)
+    if not video_path.is_file():
+        raise FileNotFoundError(f"Video not found: {video_path}")
+    capture = cv2.VideoCapture(str(video_path))
+    if not capture.isOpened():
+        raise ValueError(f"OpenCV could not open video: {video_path}")
+    try:
+        return (
+            float(capture.get(cv2.CAP_PROP_FPS)),
+            int(capture.get(cv2.CAP_PROP_FRAME_COUNT)),
         )
     finally:
         capture.release()

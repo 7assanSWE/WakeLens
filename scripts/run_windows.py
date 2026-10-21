@@ -146,7 +146,15 @@ def main(argv: list[str] | None = None) -> Path:
         "max_ear_rel_iqr": calibration["max_ear_rel_iqr"],
         "min_ear_baseline": calibration["min_ear_baseline"],
     }
-    search_step_s = calibration.get("reference_search_step_s")
+    # A dataset may fix its enrollment slice (``calibration_search_step_s:
+    # null`` = the reference's first seconds) instead of searching the
+    # reference for its most stable window.
+    dataset_entry = config["datasets"].get(args.dataset, {})
+    search_step_s = (
+        dataset_entry["calibration_search_step_s"]
+        if "calibration_search_step_s" in dataset_entry
+        else calibration.get("reference_search_step_s")
+    )
     cache: dict[tuple[str, str], tuple[float, CalibrationResult]] = {}
 
     def calibrate_reference(

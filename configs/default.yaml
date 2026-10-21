@@ -22,6 +22,39 @@ datasets:
     sessions_path: data/raw/nthu-ddd/sessions.csv
     calibration_path: data/raw/nthu-ddd/calibration.csv # session -> calibration session
     fps: 30 # frames carry no timing; 30 fps as in the original NTHU-DDD day videos
+  uta_rldd: # UTA Real-Life Drowsiness Dataset videos: scripts/prepare_uta_rldd.py
+    videos_dir: data/raw/uta-rldd/videos # holds Fold1_part1/, Fold1_part2/, ...
+    root: data/raw/uta-rldd
+    labels_path: data/raw/uta-rldd/labels.csv
+    sessions_path: data/raw/uta-rldd/sessions.csv
+    calibration_path: data/raw/uta-rldd/calibration.csv
+    folds_path: data/raw/uta-rldd/folds.json # official subject folds -> CV folds
+    fps: null # null = each video's container frame rate
+    # Enroll on the first calibration.duration_s of the alert video (as a
+    # driver would at trip start), never on a hand-picked stable stretch.
+    calibration_search_step_s: null
+    source_url: https://sites.google.com/view/utarldd/home
+    license_note: >-
+      Research use per the UTA-RLDD terms. Only a subset of participants
+      permitted publication of their faces: never put frames in public demos
+      or commit them. Do not redistribute the videos.
+  nthu_video: # original NTHU-DDD videos (licensed): scripts/prepare_nthu_video.py
+    videos_dir: data/raw/nthu-ddd-video/videos # <subject>/<scenario>/<behavior>.avi
+    root: data/raw/nthu-ddd-video
+    labels_path: data/raw/nthu-ddd-video/labels.csv
+    sessions_path: data/raw/nthu-ddd-video/sessions.csv
+    calibration_path: data/raw/nthu-ddd-video/calibration.csv
+    fps_by_lighting: { day: null, night: null } # null = container rate (30 day, 15 night)
+    label_tolerance_frames: 0 # allowed label/frame count difference before aborting
+    holdout: { partition: eval } # official evaluation subjects: final test only
+    source_url: http://cv.cs.nthu.edu.tw/php/callforpaper/datasets/DDD/
+    license_note: >-
+      NTHU-DDD license agreement with the NTHU Computer Vision Lab. Do not
+      redistribute the videos or commit frames. The Kaggle subset
+      (nthu_ddd) holds some of the same people: never pool the two.
+  pooled_nthu_uta: # scripts/pool_windows.py --name pooled_nthu_uta
+    sources: [nthu_video, uta_rldd]
+    holdout: { partition: eval }
   own: # sessions recorded with scripts/record_session.py (Phase 9)
     labels_path: data/raw/own/labels.csv
     sessions_path: data/raw/own/sessions.csv
@@ -113,6 +146,19 @@ models:
     # models.selection_metric (validation) by at least this margin.
     promotion_margin: 0.02
 
+cv: # subject-grouped cross-validation: scripts/run_cv.py, run_experiment.py
+  outer_folds: 5 # used when the dataset has no folds file
+  inner_folds: 4 # hyperparameter and threshold selection inside each outer fold
+  # Decision threshold tuned on inner out-of-fold scores; "fixed" keeps
+  # evaluation.threshold.
+  threshold_objective: balanced_accuracy # balanced_accuracy | youden | accuracy | fixed
+  # subject: every training subject weighs the same in total; source_subject:
+  # every source too, then every subject within it; none: every window.
+  weighting: subject
+  bootstrap_n: 2000 # subject-level bootstrap resamples for confidence intervals
+  ci: 0.95
+  rungs: [ear_threshold, hand_rule, logistic_regression, random_forest, xgboost]
+
 evaluation:
   threshold: 0.5 # score >= threshold -> predicted drowsy
   # Phase 8 headline targets, evaluated per condition on the test split.
@@ -120,6 +166,14 @@ evaluation:
   target_metric: accuracy
   targets: { day: 0.75, night: 0.70 }
   max_drowsy_rate_gap: 0.1 # warn when conditions differ more than this in drowsy rate
+  # An accuracy target only counts as met (scripts/spec_report.py) when held-out
+  # people number at least this many and the CI's lower bound meets it too.
+  min_subjects_for_claim: 10
+
+specs: # ICS specification limits checked by scripts/spec_report.py
+  min_fps: 15 # Spec 1
+  max_frame_ms: 67 # Spec 2: 1 s / 15 fps
+  calibration_limit_s: 30 # Spec 7
 
 deploy: # real-time pipeline (Phase 11): scripts/run_device.py
   alert: # deterministic escalation, never a single raw model output

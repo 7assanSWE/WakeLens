@@ -60,6 +60,7 @@ def test_process_sequence_writes_all_outputs(tmp_path):
         "subject_id": "001",
         "session_id": "glasses_yawning",
         "frames": 8,
+        "fps": 30.0,
         "failure_rate": pytest.approx(2 / 8),
         "longest_gap_frames": 2,
         "low_confidence": False,
