@@ -5,8 +5,9 @@ One place defines the on-disk outputs of a session:
 - ``<session>.parquet`` + ``<session>.meta.json`` (landmarks, extraction stats)
 - ``<session>.features.parquet`` + ``<session>.features.meta.json``
 
-:func:`process_sequence` runs both steps for an image-sequence session and
-is importable by worker processes for parallel dataset processing.
+:func:`process_sequence` runs both steps for an image-sequence or video
+session and is importable by worker processes for parallel dataset
+processing.
 """
 
 from __future__ import annotations
@@ -22,7 +23,11 @@ from drowsiness.config import require
 from drowsiness.features.stream import GapReport, compute_frame_features
 from drowsiness.landmarks.extractor import LandmarkExtractor
 from drowsiness.landmarks.table import read_landmark_table, write_landmark_table
-from drowsiness.landmarks.video import ExtractionStats, extract_image_sequence
+from drowsiness.landmarks.video import (
+    ExtractionStats,
+    extract_image_sequence,
+    extract_video,
+)
 
 
 def save_landmarks(
@@ -94,7 +99,11 @@ def compute_and_save_features(
 
 @dataclass(frozen=True)
 class SequenceJob:
-    """Everything a worker needs to process one image-sequence session."""
+    """Everything a worker needs to process one session.
+
+    A session is either an ordered list of frame images (``frame_paths``) or
+    one video file (``video_path``, with ``frame_paths`` empty).
+    """
 
     dataset: str
     subject_id: str
@@ -103,18 +112,25 @@ class SequenceJob:
     fps: float
     out_path: Path
     config: dict[str, Any]
+    video_path: str | None = None
 
 
 def process_sequence(job: SequenceJob) -> dict[str, Any]:
     """Extract landmarks and features for one session; return a summary row."""
+    warn = require(job.config, "landmarks.warn_failure_rate")
     with LandmarkExtractor.from_config(job.config) as extractor:
-        table, stats = extract_image_sequence(
-            job.frame_paths,
-            extractor,
-            fps=job.fps,
-            source=f"{job.subject_id}/{job.session_id}",
-            warn_failure_rate=require(job.config, "landmarks.warn_failure_rate"),
-        )
+        if job.video_path is not None:
+            table, stats = extract_video(
+                job.video_path, extractor, fps=job.fps, warn_failure_rate=warn
+            )
+        else:
+            table, stats = extract_image_sequence(
+                job.frame_paths,
+                extractor,
+                fps=job.fps,
+                source=f"{job.subject_id}/{job.session_id}",
+                warn_failure_rate=warn,
+            )
     save_landmarks(
         table,
         stats,

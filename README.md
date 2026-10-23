@@ -197,6 +197,26 @@ subject and scenario's all-alert `nonsleepyCombination` recording, on its most s
 (`calibration.reference_search_step_s`). The subset has 4 subjects and no night footage, so
 results rest on one validation and one test subject.
 
+### DROZY: night (lights-off) evaluation
+
+DROZY supplies the night footage that the NTHU subset lacks: 14 subjects on near-infrared video,
+test 1 rested with the lights on, tests 2-3 sleep-deprived with the lights off. Download
+`DROZY.zip` (no registration) from [ORBi](https://orbi.uliege.be/handle/2268/191620) into
+`data/raw/drozy_download/`. It is licensed for research use only; do not commit its data or models.
+Then:
+
+```bash
+uv run python scripts/prepare_drozy.py             # index: videos, KSS labels, lighting, calibration map
+uv run python scripts/extract_dataset.py --dataset drozy --workers 6
+uv run python scripts/run_windows.py --dataset drozy
+uv run python scripts/run_train.py --dataset drozy
+uv run python scripts/run_eval_conditions.py --dataset drozy
+```
+
+A session is drowsy when its KSS rating is at least `datasets.drozy.kss_drowsy_at_least` (7).
+Every session calibrates on the same subject's test 1. Results and limitations are in
+`reports/drozy/night_evaluation.md`.
+
 ### Device, export and testing
 
 **On your laptop camera** (Phase 11 pipeline; the same script runs on a Jetson):

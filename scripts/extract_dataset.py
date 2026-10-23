@@ -1,8 +1,9 @@
 """Run Phase 1-2 on every session of a frame-sequence dataset.
 
 Covers landmarks and per-frame features for datasets indexed by
-prepare_nthu_ddd.py. Reads ``<root>/sequences.csv`` and each session's frame
-list, and writes the same outputs as run_extract.py + run_features.py to
+prepare_nthu_ddd.py (frame lists) or prepare_drozy.py (videos, each at its
+own container frame rate). Reads ``<root>/sequences.csv`` and each session's
+frame list or video, and writes the same outputs as run_extract.py + run_features.py to
 ``<processed_dir>/<dataset>/<subject>/<session>.*``. Sessions whose feature
 table already exists are skipped, so an interrupted run can be resumed.
 Writes ``<processed_dir>/<dataset>/extraction_summary.csv``.
@@ -58,11 +59,13 @@ def build_jobs(
     """
     entry = require(config, f"datasets.{dataset}")
     root = resolve_path(entry["root"])
-    frames_dir = resolve_path(entry["frames_dir"])
     manifest_path = root / "sequences.csv"
     if not manifest_path.is_file():
-        raise FileNotFoundError(f"{manifest_path} not found; run prepare_nthu_ddd.py")
+        raise FileNotFoundError(
+            f"{manifest_path} not found; run prepare_nthu_ddd.py (or prepare_drozy.py)"
+        )
     manifest = pd.read_csv(manifest_path, dtype={"subject_id": str, "session_id": str})
+    videos = "video" in manifest.columns
 
     jobs, skipped = [], 0
     for row in manifest.itertuples(index=False):
@@ -70,6 +73,21 @@ def build_jobs(
         if features_path(out).exists() and not overwrite:
             skipped += 1
             continue
+        if videos:
+            jobs.append(
+                SequenceJob(
+                    dataset=dataset,
+                    subject_id=row.subject_id,
+                    session_id=row.session_id,
+                    frame_paths=(),
+                    fps=float(row.fps),
+                    out_path=out,
+                    config=config,
+                    video_path=str(resolve_path(entry["videos_dir"]) / row.video),
+                )
+            )
+            continue
+        frames_dir = resolve_path(entry["frames_dir"])
         names = (root / row.list).read_text(encoding="utf-8").split()
         if len(names) != row.frames:
             raise ValueError(

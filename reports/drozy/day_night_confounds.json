@@ -1,0 +1,32 @@
+{
+  "model": "ear_threshold",
+  "split": "test",
+  "condition": "lighting",
+  "per_condition": {
+    "day": {
+      "windows": 102,
+      "subjects": 1,
+      "subject_ids": [
+        "02"
+      ],
+      "drowsy_rate": 0.0
+    },
+    "night": {
+      "windows": 439,
+      "subjects": 2,
+      "subject_ids": [
+        "02",
+        "09"
+      ],
+      "drowsy_rate": 0.5193621867881549
+    }
+  },
+  "shared_subjects": [
+    "02"
+  ],
+  "drowsy_rate_gap": 0.5193621867881549,
+  "warnings": [
+    "drowsy rate differs by 0.52 across lighting values: compare threshold-free metrics (ROC-AUC) or recall/specificity, not accuracy alone",
+    "lighting=day has a single class"
+  ]
+}

@@ -1,0 +1,3 @@
+dataset,model,split,condition_column,condition,subjects,drowsy_rate,tp,fp,tn,fn,accuracy,precision,recall,specificity,f1,fpr,fnr,roc_auc,pr_auc,n,positives,threshold,target_metric,target,meets_target
+drozy,ear_threshold,test,lighting,day,1,0.0,0,0,102,0,1.0,,,1.0,,0.0,,,,102,0,0.5,accuracy,0.75,True
+drozy,ear_threshold,test,lighting,night,2,0.5193621867881549,219,116,95,9,0.715261958997722,0.6537313432835821,0.9605263157894737,0.45023696682464454,0.7779751332149201,0.5497630331753555,0.039473684210526314,0.9387627837365926,0.9555185419223458,439,228,0.5,accuracy,0.7,True

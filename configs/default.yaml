@@ -22,6 +22,18 @@ datasets:
     sessions_path: data/raw/nthu-ddd/sessions.csv
     calibration_path: data/raw/nthu-ddd/calibration.csv # session -> calibration session
     fps: 30 # frames carry no timing; 30 fps as in the original NTHU-DDD day videos
+  # DROZY (ULg): near-infrared video, test 1 lights on and rested, tests 2-3
+  # lights off after ~21/28 h awake. Download DROZY.zip (research use only, no
+  # redistribution) from https://orbi.uliege.be/handle/2268/191620, then
+  # scripts/prepare_drozy.py. Each video keeps its own frame rate (15 or 30 fps).
+  drozy:
+    archive: data/raw/drozy_download/DROZY.zip
+    root: data/raw/drozy # index written by prepare_drozy.py
+    videos_dir: data/raw/drozy/videos
+    labels_path: data/raw/drozy/labels.csv
+    sessions_path: data/raw/drozy/sessions.csv
+    calibration_path: data/raw/drozy/calibration.csv
+    kss_drowsy_at_least: 7 # KSS 7 = "sleepy" (collection protocol scale); 1-6 = alert
   own: # sessions recorded with scripts/record_session.py (Phase 9)
     labels_path: data/raw/own/labels.csv
     sessions_path: data/raw/own/sessions.csv
