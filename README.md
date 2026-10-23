@@ -225,7 +225,9 @@ uv run python scripts/run_train.py --dataset combined
 uv run python scripts/run_eval_conditions.py --dataset combined --condition source_lighting
 ```
 
-Findings: `reports/combined/combined_evaluation.md`.
+Findings: `reports/combined/combined_evaluation.md`. To compare that general model with a
+brightness switch between the NTHU (day) and DROZY (night) models, run
+`uv run python scripts/run_eval_switch.py`; findings in `reports/combined/day_night_approaches.md`.
 
 ### Device, export and testing
 
