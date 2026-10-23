@@ -43,7 +43,7 @@ from drowsiness.datasets.split import split_memberships
 from drowsiness.deploy import camera as camera_module
 from drowsiness.deploy.alert import AlertController, AlertPolicy
 from drowsiness.deploy.camera import ReplayCamera, read_frame_lists
-from drowsiness.deploy.model import SOURCES, load_deploy_model
+from drowsiness.deploy.model import SOURCES, load_device_model
 from drowsiness.deploy.outputs import build_outputs
 from drowsiness.deploy.pipeline import RealtimePipeline
 from drowsiness.deploy.session import (
@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None) -> Path:
         resolve_path(args.protocol or require(config, "recording.protocol")),
         require(config, "calibration.duration_s"),
     )
-    model_name, model = load_deploy_model(
+    model_name, model = load_device_model(
         config, args.dataset, args.model, args.model_source
     )
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")

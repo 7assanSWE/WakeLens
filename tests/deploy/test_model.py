@@ -6,7 +6,12 @@ import pandas as pd
 import pytest
 
 from drowsiness.config import load_config
-from drowsiness.deploy.model import DeploymentBlocked, load_deploy_model
+from drowsiness.deploy.model import (
+    DeploymentBlocked,
+    ModelSwitch,
+    load_deploy_model,
+    load_device_model,
+)
 from drowsiness.embedded.export import ExportedModel, file_sha256, save_exported
 from drowsiness.models.base import MODEL_FEATURES
 from drowsiness.models.baselines import MajorityClassBaseline
@@ -158,3 +163,36 @@ def test_promoted_temporal_network_loads_as_a_sequence_model(setup, tmp_path):
     name, model = load_deploy_model(setup["config"], "ds")
     assert name == "temporal_cnn"
     assert isinstance(model, ExportedSequenceModel) and model.needs_sequence
+
+
+def test_switch_routes_dark_windows_to_the_night_model():
+    day, night = MajorityClassBaseline(), MajorityClassBaseline()
+    switch = ModelSwitch(("d", day), ("n", night), cut=80.0)
+    assert switch.choose(30.0) == ("night", night)
+    assert switch.choose(80.0) == ("day", day)
+    assert switch.route(float("nan")) == "day"
+    assert switch.name == "d | night: n"
+    with pytest.raises(ValueError, match="cut"):
+        ModelSwitch(("d", day), ("n", night), cut=0.0)
+
+
+def test_device_model_is_a_switch_only_when_enabled(setup):
+    setup["write_check"](passes=True)
+    config = setup["config"]
+    config["deploy"]["switch"].update(night_dataset="ds", brightness_cut=50.0)
+
+    name, model = load_device_model(config, "ds")
+    assert isinstance(model, ModelSwitch) and model.cut == 50.0
+    assert name == "majority_class | night: majority_class"
+
+    config["deploy"]["switch"]["enabled"] = False
+    name, model = load_device_model(config, "ds")
+    assert name == "majority_class" and isinstance(model, ExportedModel)
+
+
+def test_switch_night_model_must_pass_the_deploy_gate(setup):
+    setup["write_check"](passes=True)
+    config = setup["config"]
+    config["deploy"]["switch"]["night_dataset"] = "missing"
+    with pytest.raises(FileNotFoundError):
+        load_device_model(config, "ds")

@@ -60,6 +60,8 @@ def setup(tmp_path, monkeypatch):
     config["calibration"]["duration_s"] = 1
     config["windowing"].update(window_s=2, step_s=1)
     config["recording"].update(probe_frames=5, max_calibration_attempts=2)
+    # The day/night switch runs the demo model for both routes.
+    config["deploy"]["switch"]["night_dataset"] = "demo"
     config_path = tmp_path / "config.yaml"
     config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
@@ -107,7 +109,7 @@ def test_runs_live_and_writes_logs(setup):
 
     assert camera.released
     summary = json.loads((log_dir / "summary.json").read_text(encoding="utf-8"))
-    assert summary["model"] == "majority_class"
+    assert summary["model"] == "majority_class | night: majority_class"
     assert summary["frames"] == 80
     assert (
         len(summary["calibrations"]) == 1
@@ -125,6 +127,12 @@ def test_runs_live_and_writes_logs(setup):
         frames["phase"].iloc[0] == "calibrating"
         and frames["phase"].iloc[-1] == "running"
     )
+    # Every frame's brightness is logged; each scored window names its route,
+    # set by the (constant) image brightness against the configured cut.
+    assert frames["brightness"].between(1, 254).all()
+    cut = require(load_config(), "deploy.switch.brightness_cut")
+    expected = "night" if frames["brightness"].iloc[0] < cut else "day"
+    assert frames.loc[frames["score"].notna(), "route"].tolist() == [expected] * 2
 
 
 def test_stops_after_repeated_calibration_failures(setup):

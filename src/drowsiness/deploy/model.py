@@ -118,3 +118,70 @@ def load_deploy_model(
     if kind == "temporal_cnn":
         return name, ExportedSequenceModel.load(model_path)
     return name, ExportedModel.load(model_path)
+
+
+DAY, NIGHT = "day", "night"
+
+
+class ModelSwitch:
+    """A day model and a night model, chosen per window by image brightness.
+
+    A window whose mean frame brightness (gray level 0-255) is below ``cut``
+    is scored by the night model, otherwise by the day model. The cut and the
+    evaluation behind it: ``scripts/run_eval_switch.py``.
+    """
+
+    def __init__(
+        self,
+        day: tuple[str, WindowClassifier],
+        night: tuple[str, WindowClassifier],
+        cut: float,
+    ) -> None:
+        """Store both ``(name, model)`` pairs and the brightness cut."""
+        if not 0 < cut < 255:
+            raise ValueError(f"Brightness cut must be in (0, 255), got {cut}")
+        self.models = {DAY: day, NIGHT: night}
+        self.cut = cut
+
+    @property
+    def name(self) -> str:
+        """``<day name> | night: <night name>``, for logs."""
+        return f"{self.models[DAY][0]} | night: {self.models[NIGHT][0]}"
+
+    def route(self, brightness: float) -> str:
+        """``night`` below the cut, else ``day`` (``day`` if unmeasured)."""
+        return NIGHT if brightness < self.cut else DAY
+
+    def choose(self, brightness: float) -> tuple[str, WindowClassifier]:
+        """``(route, model)`` for a window of this mean brightness."""
+        route = self.route(brightness)
+        return route, self.models[route][1]
+
+
+def load_device_model(
+    config: dict[str, Any],
+    dataset: str,
+    name: str | None = None,
+    source: str = "exported",
+) -> tuple[str, WindowClassifier | ModelSwitch]:
+    """The model the device runs, switched by brightness if enabled.
+
+    A :class:`ModelSwitch` when ``deploy.switch.enabled``, else
+    :func:`load_deploy_model`'s model. ``dataset`` and ``name`` select the
+    day model; the night model is ``deploy.switch.night_model`` (default:
+    best on validation) from ``deploy.switch.night_dataset``. Both pass the
+    same deployment gate.
+
+    Raises:
+        DeploymentBlocked: If either exported model may not be deployed.
+        FileNotFoundError: If required files are missing.
+    """
+    day = load_deploy_model(config, dataset, name, source)
+    switch = require(config, "deploy.switch")
+    if not switch["enabled"]:
+        return day
+    night = load_deploy_model(
+        config, switch["night_dataset"], switch.get("night_model"), source
+    )
+    model = ModelSwitch(day, night, float(switch["brightness_cut"]))
+    return model.name, model

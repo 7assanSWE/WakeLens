@@ -4,7 +4,9 @@ Per frame: landmarks (Phase 1) -> geometry features (Phase 2) -> live
 calibration for the first ``calibration.duration_s`` seconds (Phase 3),
 then normalization against it -> a rolling window of ``window_s`` seconds
 (Phase 4) -> every ``step_s`` seconds the window's statistics are scored by
-the model (Phase 6) -> the alert controller decides the alert level.
+the model (Phase 6) -> the alert controller decides the alert level. With a
+:class:`ModelSwitch`, the window's mean frame brightness picks the day or the
+night model.
 
 Time is video time, ``frame_timestamp_ms(frame_index, fps)``, as in the
 offline pipeline, so a live session reproduces the offline windows exactly.
@@ -27,6 +29,8 @@ import pandas as pd
 from drowsiness.calibration.baseline import CalibrationResult
 from drowsiness.calibration.live import LiveCalibrator
 from drowsiness.deploy.alert import AlertController, AlertLevel
+from drowsiness.deploy.model import ModelSwitch
+from drowsiness.evaluation.switch import frame_brightness
 from drowsiness.features.geometry import frame_features
 from drowsiness.landmarks.extractor import FrameLandmarks
 from drowsiness.landmarks.video import FrameExtractor, frame_timestamp_ms
@@ -70,6 +74,9 @@ class FrameResult:
         calibration_total_s: Length of a calibration attempt in seconds.
         baseline: The accepted calibration in use (None until calibrated), so
             its values can be shown on every running frame.
+        brightness: Mean gray level (0-255) of this frame.
+        route: ``day`` or ``night`` when a :class:`ModelSwitch` scored a
+            window on this frame, else None.
     """
 
     frame_index: int
@@ -88,6 +95,8 @@ class FrameResult:
     calibration_elapsed_s: float = math.nan
     calibration_total_s: float = math.nan
     baseline: CalibrationResult | None = None
+    brightness: float = math.nan
+    route: str | None = None
 
 
 class RealtimePipeline:
@@ -98,7 +107,7 @@ class RealtimePipeline:
         *,
         extractor: FrameExtractor,
         calibrator: LiveCalibrator,
-        model: WindowClassifier,
+        model: WindowClassifier | ModelSwitch,
         alert: AlertController,
         fps: float,
         window_s: float,
@@ -136,7 +145,7 @@ class RealtimePipeline:
         config: dict[str, Any],
         *,
         extractor: FrameExtractor,
-        model: WindowClassifier,
+        model: WindowClassifier | ModelSwitch,
         alert: AlertController,
         fps: float,
     ) -> RealtimePipeline:
@@ -184,6 +193,7 @@ class RealtimePipeline:
         latency = {"landmarks": (time.perf_counter() - tic) * 1000}
         result = FrameResult(frame_index, t_ms, self.phase, landmarks is not None)
         result.landmarks = landmarks
+        result.brightness = frame_brightness(frame)
         result.calibration_total_s = self.calibrator.duration_ms / 1000.0
         result.features = (
             frame_features(landmarks) if landmarks is not None else dict(_NAN_FEATURES)
@@ -232,6 +242,7 @@ class RealtimePipeline:
                 "mar_delta": values["mar"] - self.calibration.mar_baseline,
                 **{a: values[a] for a in _ANGLES},
                 "closure_norm_s": closure_s,
+                "brightness": result.brightness,
             }
         )
         self._running_frames += 1
@@ -241,16 +252,19 @@ class RealtimePipeline:
         n = self._running_frames
         if n >= self.window_frames and (n - self.window_frames) % self.step_frames == 0:
             buffer = pd.DataFrame(list(self._buffer))
-            if getattr(self.model, "needs_sequence", False):
+            model = self.model
+            if isinstance(model, ModelSwitch):
+                result.route, model = model.choose(float(buffer["brightness"].mean()))
+            if getattr(model, "needs_sequence", False):
                 # Sequence models (the temporal CNN) read the raw window.
-                result.score = float(self.model.predict_frames(buffer, self.fps))
+                result.score = float(model.predict_frames(buffer, self.fps))
             else:
                 stats = window_stats(
                     buffer,
                     closed_threshold=self.closed_threshold,
                     max_blink_s=self.max_blink_s,
                 )
-                result.score = float(self.model.predict(stats))
+                result.score = float(model.predict(stats))
         latency["classify"] = (time.perf_counter() - tic) * 1000
 
         tic = time.perf_counter()

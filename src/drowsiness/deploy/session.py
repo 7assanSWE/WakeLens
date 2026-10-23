@@ -79,7 +79,10 @@ def baseline_line(result: FrameResult) -> str:
 
 
 def status_lines(
-    result: FrameResult, last_score: float | None, fps: float
+    result: FrameResult,
+    last_score: float | None,
+    fps: float,
+    last_route: str | None = None,
 ) -> list[str]:
     """Human-readable status for the preview window."""
     if result.phase == CALIBRATING:
@@ -93,8 +96,9 @@ def status_lines(
     score = "-" if last_score is None else f"{last_score:.2f}"
     ear = "-" if math.isnan(result.ear_norm) else f"{result.ear_norm:.2f}"
     closure = "-" if math.isnan(result.closure_s) else f"{result.closure_s:.1f} s"
+    model = "" if last_route is None else f"   {last_route} model"
     lines = [
-        f"{result.level.name}   drowsiness score {score}",
+        f"{result.level.name}   drowsiness score {score}{model}",
         f"eye openness {ear}   eyes closed {closure}   {fps:.0f} fps",
     ]
     if result.baseline is not None:
@@ -160,6 +164,7 @@ def run_live_session(
     log = SessionLog()
     start = clock()
     last_score: float | None = None
+    last_route: str | None = None
     index = 0
     while True:
         if duration_s is not None and clock() - start >= duration_s:
@@ -199,6 +204,8 @@ def run_live_session(
                     on_calibrated()
         if result.score is not None:
             last_score = result.score
+        if result.route is not None:
+            last_route = result.route
         outputs.update(result.level, result.t_ms / 1000.0)
 
         log.rows.append(
@@ -211,6 +218,8 @@ def run_live_session(
                 "ear_norm": result.ear_norm,
                 "closure_s": result.closure_s,
                 "score": result.score,
+                "route": result.route,
+                "brightness": result.brightness,
                 "level": result.level.name,
                 "capture_ms": capture_ms,
                 **{
@@ -225,7 +234,7 @@ def run_live_session(
             recent = log.rows[-30:]
             span = recent[-1]["wall_s"] - recent[0]["wall_s"]
             live_fps = (len(recent) - 1) / span if span > 0 else 0.0
-            lines = status_lines(result, last_score, live_fps)
+            lines = status_lines(result, last_score, live_fps, last_route)
             line = prompt(index) if prompt is not None else None
             if line:
                 lines = [line, *lines]

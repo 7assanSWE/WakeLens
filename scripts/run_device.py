@@ -44,7 +44,7 @@ from drowsiness.config import load_config, require, resolve_path
 from drowsiness.deploy import camera as camera_module
 from drowsiness.deploy.alert import AlertController, AlertPolicy
 from drowsiness.deploy.camera import ReplayCamera, read_frame_lists
-from drowsiness.deploy.model import SOURCES, load_deploy_model
+from drowsiness.deploy.model import SOURCES, load_device_model
 from drowsiness.deploy.outputs import build_outputs
 from drowsiness.deploy.pipeline import RealtimePipeline
 from drowsiness.deploy.session import (
@@ -132,7 +132,7 @@ def main(argv: list[str] | None = None) -> Path:
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s"
     )
     config = load_config(args.config)
-    model_name, model = load_deploy_model(
+    model_name, model = load_device_model(
         config, args.dataset, args.model, args.model_source
     )
     conditions = parse_conditions(args.condition)

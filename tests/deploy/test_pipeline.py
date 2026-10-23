@@ -6,6 +6,7 @@ import pytest
 from drowsiness.calibration.baseline import calibrate_stream, normalize_stream
 from drowsiness.calibration.live import LiveCalibrator
 from drowsiness.deploy.alert import AlertController, AlertLevel, AlertPolicy
+from drowsiness.deploy.model import ModelSwitch
 from drowsiness.deploy.pipeline import (
     CALIBRATING,
     CALIBRATION_FAILED,
@@ -291,3 +292,31 @@ def test_live_perclos_matches_the_offline_window_value():
     # When a window is scored, the live rolling PERCLOS covers the same frames.
     for result, stats in zip(scored, model.seen, strict=True):
         assert result.perclos == pytest.approx(stats["perclos"])
+
+
+class ConstantModel(WindowClassifier):
+    def __init__(self, score):
+        self.score = score
+
+    def fit(self, X, y):
+        return self
+
+    def predict_scores(self, X):
+        return np.full(len(X), self.score)
+
+
+def test_switch_scores_each_window_with_the_model_for_its_brightness():
+    switch = ModelSwitch(
+        ("day", ConstantModel(0.2)), ("night", ConstantModel(0.9)), cut=80.0
+    )
+    pipeline = make_pipeline(session(150), model=switch)
+    bright = np.full((2, 2, 3), 200, np.uint8)
+    dark = np.full((2, 2, 3), 10, np.uint8)
+    results = [pipeline.process(bright if i < 90 else dark, i) for i in range(150)]
+
+    assert results[0].brightness == 200.0 and results[-1].brightness == 10.0
+    scored = [r for r in results if r.score is not None]
+    routes = [r.route for r in scored]
+    assert routes[0] == "day" and routes[-1] == "night"
+    assert all(r.score == (0.9 if r.route == "night" else 0.2) for r in scored)
+    assert all(r.route is None for r in results if r.score is None)

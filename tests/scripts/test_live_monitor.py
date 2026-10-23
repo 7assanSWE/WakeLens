@@ -57,6 +57,7 @@ def run(tmp_path, monkeypatch):
     )
     config["landmarks"]["model_path"] = str(MODEL_PATH)
     config["calibration"]["duration_s"] = 1
+    config["deploy"]["switch"]["enabled"] = False  # one model is enough here
     config["windowing"].update(window_s=1, step_s=0.5)
     config["recording"].update(probe_frames=5)
     config_path = tmp_path / "config.yaml"

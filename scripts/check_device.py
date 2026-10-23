@@ -67,9 +67,9 @@ def run_checks(args: argparse.Namespace) -> list[tuple[str, bool, bool, str]]:
         )
 
     try:
-        from drowsiness.deploy.model import load_deploy_model
+        from drowsiness.deploy.model import load_device_model
 
-        name, model = load_deploy_model(config, args.dataset)
+        name, model = load_device_model(config, args.dataset)
         checks.append(
             ("Deployable model", True, True, f"{name} ({type(model).__name__})")
         )

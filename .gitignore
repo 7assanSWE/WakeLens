@@ -31,6 +31,11 @@ data/exported/*
 !data/exported/nthu_ddd/
 data/exported/nthu_ddd/*
 !data/exported/nthu_ddd/*.npz
+# And the DROZY night model the day/night switch runs (one EAR threshold; the
+# value is also in reports/drozy/baseline_comparison.csv). Not the dataset.
+!data/exported/drozy/
+data/exported/drozy/*
+!data/exported/drozy/ear_threshold.npz
 
 # Synthetic-dataset outputs are pipeline smoke tests, not results: never commit them.
 data/splits/synthetic_split.json

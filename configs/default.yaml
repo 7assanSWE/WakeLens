@@ -144,6 +144,13 @@ deploy: # real-time pipeline (Phase 11): scripts/run_device.py
   sound: # laptop / speaker beeps (scripts/run_device.py --no-sound to mute)
     warning_every_s: 3.0
     alarm_every_s: 0.7
+  switch: # day model on bright windows, night (IR) model on dark ones
+    enabled: true
+    night_dataset: drozy # trained on near-infrared, lights-off video
+    night_model: null # null = best on validation
+    # Window mean gray level (0-255) below which the night model runs. Fitted on NTHU-DDD vs
+    # DROZY by scripts/run_eval_switch.py; re-fit on your camera with scripts/fit_switch_cut.py.
+    brightness_cut: 83.9
   gpio: # Jetson 40-pin header (--gpio): e.g. LED or vibration motor, buzzer
     mode: BOARD # physical header pin numbers
     warning_pin: 11

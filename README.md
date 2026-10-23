@@ -250,6 +250,22 @@ uv run python scripts/run_device.py
 Options: `--camera 1` for another camera, `--duration-s 600` to stop automatically, `--no-preview`
 for headless runs, `--gpio` to drive the Jetson header pins in `deploy.gpio` (warning / alarm).
 
+**Day/night switch** (`deploy.switch`, on by default): each window's mean frame brightness picks
+the model. Bright windows go to the NTHU-DDD day model, and windows below `brightness_cut` go to
+the DROZY night model (trained on infrared, lights-off video). The banner shows which one ran,
+and `frames.csv` logs `brightness` and `route`. Night needs a day/night camera whose IR mode lights
+the face. The shipped cut (83.9) was fitted on the two datasets, so re-fit it on your own camera:
+record a few minutes in daylight and a few in the dark, then run `fit_switch_cut.py` and paste
+the printed cut into `deploy.switch.brightness_cut`:
+
+```bash
+uv run python scripts/record_session.py --subject CAM --session day_1 --condition lighting=day
+uv run python scripts/record_session.py --subject CAM --session night_1 --condition lighting=night
+uv run python scripts/fit_switch_cut.py
+```
+
+Set `deploy.switch.enabled: false` to run the single day model.
+
 **Export for the device** (Phase 10) — reduce every trained model to plain numpy arrays (no
 scikit-learn or XGBoost needed on the board), then check the export against the original:
 
@@ -341,5 +357,5 @@ uv run python scripts/run_eval_conditions.py --dataset synthetic
 | `configs/default.yaml` | Every path, threshold, and hyperparameter — nothing is hardcoded in code |
 | `scripts/` | One CLI entry point per phase |
 | `tests/` | Mirrors `src/drowsiness/` |
-| `data/` | `raw/`, `processed/`, `models/` are local-only; `splits/` and `exported/nthu_ddd/` are committed |
+| `data/` | `raw/`, `processed/`, `models/` are local-only; `splits/`, `exported/nthu_ddd/` and the night model `exported/drozy/ear_threshold.npz` are committed |
 | `reports/` | Generated metrics, tables, and plots |
