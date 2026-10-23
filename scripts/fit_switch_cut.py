@@ -21,13 +21,12 @@ import json
 import logging
 from pathlib import Path
 
-import cv2
 import pandas as pd
 
 from drowsiness.config import load_config, require, resolve_path
 from drowsiness.evaluation.switch import (
     fit_switch_cut,
-    frame_brightness,
+    video_brightness,
     window_brightness,
 )
 
@@ -41,22 +40,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--step", type=int, default=15, help="Sample every Nth frame")
     parser.add_argument("--config", type=Path, help="Config YAML")
     return parser.parse_args(argv)
-
-
-def video_samples(path: Path, step: int) -> tuple[pd.DataFrame, int]:
-    """``frame``/``gray`` for every ``step``-th frame, and the frame count."""
-    capture = cv2.VideoCapture(str(path))
-    rows, index = [], 0
-    try:
-        while capture.grab():
-            if index % step == 0:
-                ok, frame = capture.retrieve()
-                if ok:
-                    rows.append({"frame": index, "gray": frame_brightness(frame)})
-            index += 1
-    finally:
-        capture.release()
-    return pd.DataFrame(rows, columns=["frame", "gray"]), index
 
 
 def main(argv: list[str] | None = None) -> float:
@@ -86,7 +69,7 @@ def main(argv: list[str] | None = None) -> float:
         if lighting not in ("day", "night"):
             logger.info("skip %s: lighting %r", video.name, lighting)
             continue
-        samples, frames = video_samples(video, args.step)
+        samples, frames = video_brightness(video, args.step)
         size, hop = round(window_s * meta["fps"]), round(step_s * meta["fps"])
         if frames < size:
             logger.info("skip %s: shorter than one window", video.name)

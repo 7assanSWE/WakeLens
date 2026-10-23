@@ -68,7 +68,10 @@ def main(argv: list[str] | None = None) -> Path:
     out_split = split_path(config, args.output)
     if out_split.exists():
         stored = load_split(out_split)
-        if stored.splits != assignment.splits:
+        # Same subjects per split, in any order (the --datasets order may differ).
+        if {k: set(v) for k, v in stored.splits.items()} != {
+            k: set(v) for k, v in assignment.splits.items()
+        }:
             raise SplitMismatchError(
                 f"{out_split} differs from the union of the input splits; "
                 "delete it deliberately to rebuild"

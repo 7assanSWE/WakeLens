@@ -8,6 +8,9 @@ brightest night-source window and the darkest day-source window.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pandas as pd
@@ -16,6 +19,55 @@ import pandas as pd
 def frame_brightness(frame: np.ndarray) -> float:
     """Mean gray level (0-255) of a BGR frame."""
     return float(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).mean())
+
+
+def video_brightness(path: str | Path, step: int) -> tuple[pd.DataFrame, int]:
+    """Brightness of every ``step``-th frame of a video, and its frame count.
+
+    Returns:
+        ``frame`` / ``gray`` samples and the number of frames decoded.
+
+    Raises:
+        FileNotFoundError: If the video does not exist.
+        ValueError: If it cannot be opened or yields no frame.
+    """
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Video not found: {path}")
+    capture = cv2.VideoCapture(str(path))
+    rows, index = [], 0
+    try:
+        if not capture.isOpened():
+            raise ValueError(f"OpenCV could not open video: {path}")
+        while capture.grab():
+            if index % step == 0:
+                ok, frame = capture.retrieve()
+                if not ok:
+                    raise ValueError(f"Could not decode frame {index} of {path}")
+                rows.append({"frame": index, "gray": frame_brightness(frame)})
+            index += 1
+    finally:
+        capture.release()
+    if not rows:
+        raise ValueError(f"No frames decoded from {path}")
+    return pd.DataFrame(rows), index
+
+
+def images_brightness(paths: Sequence[str | Path], step: int) -> pd.DataFrame:
+    """Brightness of every ``step``-th image of a frame sequence.
+
+    Raises:
+        ValueError: If the sequence is empty or an image cannot be read.
+    """
+    rows = []
+    for index in range(0, len(paths), step):
+        frame = cv2.imread(str(paths[index]))
+        if frame is None:
+            raise ValueError(f"Could not read image {paths[index]}")
+        rows.append({"frame": index, "gray": frame_brightness(frame)})
+    if not rows:
+        raise ValueError("Empty frame sequence")
+    return pd.DataFrame(rows)
 
 
 def window_brightness(samples: pd.DataFrame, windows: pd.DataFrame) -> pd.Series:

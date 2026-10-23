@@ -24,12 +24,9 @@ from __future__ import annotations
 
 import argparse
 import logging
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-import cv2
-import numpy as np
 import pandas as pd
 
 from drowsiness.config import load_config, require, resolve_path
@@ -38,8 +35,9 @@ from drowsiness.datasets.split import assign_splits, load_split, split_path
 from drowsiness.evaluation.metrics import full_report
 from drowsiness.evaluation.switch import (
     fit_switch_cut,
-    frame_brightness,
+    images_brightness,
     switch_scores,
+    video_brightness,
     window_brightness,
 )
 from drowsiness.models.base import MODEL_FEATURES
@@ -59,27 +57,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def session_frames(
+def session_samples(
     entry: dict[str, Any], row: Any, step: int  # noqa: ANN401
-) -> Iterator[tuple[int, np.ndarray]]:
-    """Yield ``(frame index, BGR frame)`` for every ``step``-th frame."""
+) -> pd.DataFrame:
+    """``frame``/``gray`` samples for one manifest row (video or frame list)."""
     if "video" in row._fields:
-        capture = cv2.VideoCapture(str(resolve_path(entry["videos_dir"]) / row.video))
-        try:
-            index = 0
-            while capture.grab():
-                if index % step == 0:
-                    ok, frame = capture.retrieve()
-                    if ok:
-                        yield index, frame
-                index += 1
-        finally:
-            capture.release()
-        return
+        path = resolve_path(entry["videos_dir"]) / row.video
+        return video_brightness(path, step)[0]
     root, frames_dir = resolve_path(entry["root"]), resolve_path(entry["frames_dir"])
     names = (root / row.list).read_text(encoding="utf-8").split()
-    for index in range(0, len(names), step):
-        yield index, cv2.imread(str(frames_dir / names[index]))
+    return images_brightness([frames_dir / name for name in names], step)
 
 
 def measure_brightness(
@@ -95,17 +82,13 @@ def measure_brightness(
         )
         for row in manifest.itertuples(index=False):
             subject = prefixed(dataset, row.subject_id)
-            rows += [
-                {
-                    "subject_id": subject,
-                    "session_id": row.session_id,
-                    "frame": index,
-                    "gray": frame_brightness(frame),
-                }
-                for index, frame in session_frames(entry, row, step)
-            ]
+            rows.append(
+                session_samples(entry, row, step).assign(
+                    subject_id=subject, session_id=row.session_id
+                )
+            )
             logger.info("brightness: %s/%s", subject, row.session_id)
-    return pd.DataFrame(rows)
+    return pd.concat(rows, ignore_index=True)
 
 
 def main(argv: list[str] | None = None) -> Path:
@@ -124,12 +107,16 @@ def main(argv: list[str] | None = None) -> Path:
         load_split(split_path(config, args.combined)),
     )
     windows = windows[windows["usable"] & windows["label"].notna()].copy()
-    cache = processed / f"brightness_step{args.step}.parquet"
-    if not cache.is_file():
-        measure_brightness(config, [args.day, args.night], args.step).to_parquet(
-            cache, index=False
-        )
-    windows["brightness"] = window_brightness(pd.read_parquet(cache), windows)
+    # Keyed by inputs and step; re-measured if it misses any window's session.
+    cache = processed / f"brightness_{args.day}_{args.night}_step{args.step}.parquet"
+    samples = pd.read_parquet(cache) if cache.is_file() else None
+    sessions = set(zip(windows["subject_id"], windows["session_id"], strict=True))
+    if samples is None or not sessions <= set(
+        zip(samples["subject_id"], samples["session_id"], strict=True)
+    ):
+        samples = measure_brightness(config, [args.day, args.night], args.step)
+        samples.to_parquet(cache, index=False)  # only once every session measured
+    windows["brightness"] = window_brightness(samples, windows)
 
     train = windows[windows["split"] == "train"]
     cut = fit_switch_cut(train["brightness"], train[SOURCE_COLUMN] == args.night)

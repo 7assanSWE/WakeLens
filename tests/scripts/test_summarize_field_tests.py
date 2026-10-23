@@ -58,3 +58,25 @@ def test_writes_summary_with_offline_comparison(tmp_path):
         reports / "demo" / "day_night_report.csv", "accuracy"
     ) == {"day": 0.879}
     assert script.offline_values(reports / "nope.csv", "accuracy") == {}
+
+
+def test_night_baseline_follows_the_switch(tmp_path):
+    reports = tmp_path / "reports"
+    for dataset, rows in {
+        "day_ds": {"condition": ["day", "night"], "accuracy": [0.879, 0.5]},
+        "night_ds": {"condition": ["day", "night"], "accuracy": [1.0, 0.715]},
+    }.items():
+        (reports / dataset).mkdir(parents=True)
+        pd.DataFrame({"split": ["test", "test"], **rows}).to_csv(
+            reports / dataset / "day_night_report.csv", index=False
+        )
+    config = load_config()
+    config["deploy"]["switch"]["night_dataset"] = "night_ds"
+    script = load_script()
+
+    on = script.device_offline_values(config, reports, "day_ds", "accuracy")
+    assert on == {"day": 0.879, "night": 0.715}
+
+    config["deploy"]["switch"]["enabled"] = False
+    off = script.device_offline_values(config, reports, "day_ds", "accuracy")
+    assert off == {"day": 0.879, "night": 0.5}

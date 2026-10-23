@@ -32,7 +32,8 @@ data/exported/*
 data/exported/nthu_ddd/*
 !data/exported/nthu_ddd/*.npz
 # And the DROZY night model the day/night switch runs (one EAR threshold; the
-# value is also in reports/drozy/baseline_comparison.csv). Not the dataset.
+# value is also in reports/drozy/baseline_comparison.csv). Never the dataset itself
+# (research use only): https://orbi.uliege.be/handle/2268/191620
 !data/exported/drozy/
 data/exported/drozy/*
 !data/exported/drozy/ear_threshold.npz

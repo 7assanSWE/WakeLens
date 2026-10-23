@@ -202,7 +202,9 @@ results rest on one validation and one test subject.
 DROZY supplies the night footage that the NTHU subset lacks: 14 subjects on near-infrared video,
 test 1 rested with the lights on, tests 2-3 sleep-deprived with the lights off. Download
 `DROZY.zip` (no registration) from [ORBi](https://orbi.uliege.be/handle/2268/191620) into
-`data/raw/drozy_download/`. It is licensed for research use only; do not commit its data or models.
+`data/raw/drozy_download/`. It is licensed for research use only: never commit its videos,
+features or other derived data. The repo commits only the night model the device runs
+(`data/exported/drozy/ear_threshold.npz`, a single EAR threshold); the data stays at the link above.
 Then:
 
 ```bash

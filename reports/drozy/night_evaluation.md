@@ -55,7 +55,10 @@ NTHU model, used unchanged, does not meet the night target.
 
 ## License
 
-DROZY is for research and evaluation only, with no redistribution or modification. Raw videos,
-features and DROZY-trained models stay local (git-ignored); only these reports and the split
-are committed. Cite: Q. Massoz, T. Langohr, C. François, J. G. Verly, "The ULg multimodality
-drowsiness database (called DROZY) and examples of use", WACV 2016.
+DROZY is for research and evaluation only, with no redistribution or modification. The dataset
+is not in this repository: download it from https://orbi.uliege.be/handle/2268/191620. Raw
+videos, features and the other DROZY-trained models stay local (git-ignored). Committed: these
+reports, the split, and the night model the device runs
+(`data/exported/drozy/ear_threshold.npz`, a single EAR threshold, also listed in
+`baseline_comparison.csv`). Cite: Q. Massoz, T. Langohr, C. François, J. G. Verly, "The ULg
+multimodality drowsiness database (called DROZY) and examples of use", WACV 2016.

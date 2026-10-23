@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 import pandas as pd
 import pytest
@@ -5,7 +6,9 @@ import pytest
 from drowsiness.evaluation.switch import (
     fit_switch_cut,
     frame_brightness,
+    images_brightness,
     switch_scores,
+    video_brightness,
     window_brightness,
 )
 
@@ -49,3 +52,23 @@ def test_switch_uses_night_model_below_cut():
         np.array([0.9, 0.9]), np.array([0.1, 0.1]), np.array([30.0, 120.0]), 80.0
     )
     assert scores.tolist() == [0.1, 0.9]
+
+
+def test_video_and_image_sampling_fail_loudly(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        video_brightness(tmp_path / "missing.mp4", 15)
+    (tmp_path / "broken.mp4").write_bytes(b"not a video")
+    with pytest.raises(ValueError):
+        video_brightness(tmp_path / "broken.mp4", 15)
+    with pytest.raises(ValueError, match="Could not read image"):
+        images_brightness([tmp_path / "missing.jpg"], 15)
+
+
+def test_video_sampling_takes_every_nth_frame(tmp_path):
+    path = tmp_path / "v.avi"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (16, 16))
+    for _ in range(31):
+        writer.write(np.full((16, 16, 3), 120, np.uint8))
+    writer.release()
+    samples, frames = video_brightness(path, 15)
+    assert frames == 31 and samples["frame"].tolist() == [0, 15, 30]
