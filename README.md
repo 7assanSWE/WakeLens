@@ -217,6 +217,16 @@ A session is drowsy when its KSS rating is at least `datasets.drozy.kss_drowsy_a
 Every session calibrates on the same subject's test 1. Results and limitations are in
 `reports/drozy/night_evaluation.md`.
 
+To train one model on both datasets (same people in each split as the single-dataset runs):
+
+```bash
+uv run python scripts/combine_datasets.py --datasets nthu_ddd drozy --output combined
+uv run python scripts/run_train.py --dataset combined
+uv run python scripts/run_eval_conditions.py --dataset combined --condition source_lighting
+```
+
+Findings: `reports/combined/combined_evaluation.md`.
+
 ### Device, export and testing
 
 **On your laptop camera** (Phase 11 pipeline; the same script runs on a Jetson):

@@ -1,0 +1,36 @@
+{
+  "dataset": "combined",
+  "seed": 42,
+  "ratios": {
+    "train": 0.7,
+    "val": 0.15,
+    "test": 0.15
+  },
+  "created_utc": "2026-10-23T16:28:51+00:00",
+  "splits": {
+    "train": [
+      "nthu_ddd-005",
+      "nthu_ddd-006",
+      "drozy-01",
+      "drozy-03",
+      "drozy-04",
+      "drozy-06",
+      "drozy-07",
+      "drozy-08",
+      "drozy-10",
+      "drozy-11",
+      "drozy-12",
+      "drozy-14"
+    ],
+    "val": [
+      "nthu_ddd-002",
+      "drozy-05",
+      "drozy-13"
+    ],
+    "test": [
+      "nthu_ddd-001",
+      "drozy-02",
+      "drozy-09"
+    ]
+  }
+}

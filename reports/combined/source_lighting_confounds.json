@@ -1,0 +1,39 @@
+{
+  "model": "ear_threshold",
+  "split": "test",
+  "condition": "source_lighting",
+  "per_condition": {
+    "drozy_day": {
+      "windows": 102,
+      "subjects": 1,
+      "subject_ids": [
+        "drozy-02"
+      ],
+      "drowsy_rate": 0.0
+    },
+    "drozy_night": {
+      "windows": 439,
+      "subjects": 2,
+      "subject_ids": [
+        "drozy-02",
+        "drozy-09"
+      ],
+      "drowsy_rate": 0.5193621867881549
+    },
+    "nthu_ddd_day": {
+      "windows": 66,
+      "subjects": 1,
+      "subject_ids": [
+        "nthu_ddd-001"
+      ],
+      "drowsy_rate": 0.7272727272727273
+    }
+  },
+  "shared_subjects": [],
+  "drowsy_rate_gap": 0.7272727272727273,
+  "warnings": [
+    "no subject appears under every source_lighting value: a gap between conditions may reflect different people, not the condition",
+    "drowsy rate differs by 0.73 across source_lighting values: compare threshold-free metrics (ROC-AUC) or recall/specificity, not accuracy alone",
+    "source_lighting=drozy_day has a single class"
+  ]
+}
