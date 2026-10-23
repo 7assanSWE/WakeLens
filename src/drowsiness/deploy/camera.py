@@ -25,6 +25,16 @@ def open_camera(index: int) -> cv2.VideoCapture:
     return capture
 
 
+def simulate_ir(frame: np.ndarray) -> np.ndarray:
+    """What an IR (night-mode) camera outputs: a monochrome image.
+
+    Day/night cameras drop color in IR mode. This keeps the frame's own
+    brightness, so dimming the room darkens the simulated IR image as well.
+    Returns a 3-channel BGR frame, as the pipeline expects.
+    """
+    return cv2.cvtColor(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
+
+
 class ReplayCamera:
     """Plays recorded frame images as if they came from a camera.
 

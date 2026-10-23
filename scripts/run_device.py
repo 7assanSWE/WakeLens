@@ -21,9 +21,10 @@ Usage:
     python scripts/run_device.py [--dataset nthu_ddd] [--model NAME]
         [--camera 0 | --replay LIST.txt ... [--replay-fps 30] [--loop]]
         [--duration-s 600] [--tag NAME] [--condition lighting=day ...]
-        [--no-preview] [--no-sound] [--gpio] [--esp32] [--config PATH]
+        [--no-preview] [--no-sound] [--gpio] [--esp32] [--ir] [--config PATH]
 
-Keys in the preview window: q = quit.
+Keys in the preview window: q = quit, i = IR simulation on/off (laptop test of
+the day/night switch: dim the room and watch the brightness and model).
 """
 
 from __future__ import annotations
@@ -104,6 +105,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--duration-s", type=float, help="Stop after this long")
     parser.add_argument("--no-preview", action="store_true", help="No window")
+    parser.add_argument(
+        "--ir",
+        action="store_true",
+        help="Start with IR simulation on (monochrome frames); i toggles it",
+    )
     parser.add_argument("--no-sound", action="store_true", help="No beeps")
     parser.add_argument("--gpio", action="store_true", help="Drive GPIO pins (Jetson)")
     parser.add_argument(
@@ -195,6 +201,7 @@ def main(argv: list[str] | None = None) -> Path:
                 duration_s=args.duration_s,
                 stop_when=lambda _index: stop_requested["flag"],
                 show=None if args.no_preview else show_frame,
+                ir=args.ir,
             )
     finally:
         outputs.close()
@@ -214,6 +221,7 @@ def main(argv: list[str] | None = None) -> Path:
                 "tag": args.tag,
                 "conditions": conditions,
                 "fps": fps,
+                "ir_sim_at_start": args.ir,
                 "window_s": require(config, "windowing.window_s"),
             },
         )

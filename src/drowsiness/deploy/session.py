@@ -21,6 +21,8 @@ import pandas as pd
 from drowsiness.calibration.live import LiveCalibrator
 from drowsiness.collection.recorder import Clock, FrameSource
 from drowsiness.deploy.alert import AlertLevel
+from drowsiness.deploy.camera import simulate_ir
+from drowsiness.deploy.model import ModelSwitch
 from drowsiness.deploy.outputs import AlertOutput
 from drowsiness.deploy.pipeline import (
     CALIBRATING,
@@ -41,6 +43,7 @@ LEVEL_COLORS = {  # BGR
 }
 
 ShowFn = Callable[[np.ndarray, list[str], AlertLevel], "str | None"]
+IR_KEY = "i"
 
 
 @dataclass
@@ -106,6 +109,13 @@ def status_lines(
     return lines
 
 
+def camera_line(result: FrameResult, ir: bool, cut: float | None) -> str:
+    """IR simulation state and frame brightness (against the switch cut)."""
+    brightness = "-" if math.isnan(result.brightness) else f"{result.brightness:.0f}"
+    night = "" if cut is None else f" (night model below {cut:.0f})"
+    return f"IR sim {'ON' if ir else 'off'} [{IR_KEY}]   brightness {brightness}{night}"
+
+
 def show_frame(frame: np.ndarray, lines: list[str], level: AlertLevel) -> str | None:
     """Draw status on a copy of the frame in an OpenCV window; return a key."""
     view = frame.copy()
@@ -140,6 +150,7 @@ def run_live_session(
     show: ShowFn | None = None,
     annotate: Callable[[int], dict[str, Any]] | None = None,
     prompt: Callable[[int], str | None] | None = None,
+    ir: bool = False,
 ) -> SessionLog:
     """Run the camera through the pipeline until a stop condition.
 
@@ -160,11 +171,15 @@ def run_live_session(
         show: Preview callback ``(frame, lines, level) -> key``; None = headless.
         annotate: Extra columns for each frame's log row (e.g. ground truth).
         prompt: Instruction line shown above the status for a frame.
+        ir: Start with IR simulation on (:func:`simulate_ir` on every frame);
+            the ``i`` key in the preview toggles it.
     """
     log = SessionLog()
     start = clock()
     last_score: float | None = None
     last_route: str | None = None
+    model = pipeline.model
+    cut = model.cut if isinstance(model, ModelSwitch) else None
     index = 0
     while True:
         if duration_s is not None and clock() - start >= duration_s:
@@ -182,6 +197,8 @@ def run_live_session(
         if not ok:
             log.stop_reason = "camera returned no frame"
             break
+        if ir:
+            frame = simulate_ir(frame)
         result = pipeline.process(frame, index)
         if result.calibration is not None:
             log.calibrations.append(result.calibration.to_dict())
@@ -220,6 +237,7 @@ def run_live_session(
                 "score": result.score,
                 "route": result.route,
                 "brightness": result.brightness,
+                "ir_sim": ir,
                 "level": result.level.name,
                 "capture_ms": capture_ms,
                 **{
@@ -235,12 +253,17 @@ def run_live_session(
             span = recent[-1]["wall_s"] - recent[0]["wall_s"]
             live_fps = (len(recent) - 1) / span if span > 0 else 0.0
             lines = status_lines(result, last_score, live_fps, last_route)
+            lines.append(camera_line(result, ir, cut))
             line = prompt(index) if prompt is not None else None
             if line:
                 lines = [line, *lines]
-            if show(frame, lines, result.level) == "q":
+            key = show(frame, lines, result.level)
+            if key == "q":
                 log.stop_reason = "stopped by user"
                 break
+            if key == IR_KEY:
+                ir = not ir
+                logger.info("IR simulation %s", "on" if ir else "off")
         index += 1
 
     log.alert_events = [

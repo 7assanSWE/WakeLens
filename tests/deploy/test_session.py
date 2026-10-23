@@ -5,6 +5,7 @@ import numpy as np
 from drowsiness.calibration.baseline import CalibrationResult
 from drowsiness.calibration.live import LiveCalibrator
 from drowsiness.deploy.alert import AlertController, AlertLevel, AlertPolicy
+from drowsiness.deploy.camera import simulate_ir
 from drowsiness.deploy.pipeline import FrameResult, RealtimePipeline
 from drowsiness.deploy.session import (
     progress_bar,
@@ -12,6 +13,7 @@ from drowsiness.deploy.session import (
     status_lines,
     write_session_logs,
 )
+from drowsiness.evaluation.switch import frame_brightness
 from drowsiness.landmarks.extractor import FrameLandmarks
 from drowsiness.landmarks.indices import GROUPS, LANDMARK_SUBSET
 from drowsiness.models.base import WindowClassifier
@@ -188,3 +190,36 @@ def test_write_session_logs(tmp_path):
 def test_stop_when_hook():
     log = session(stop_when=lambda i: i >= 12)
     assert (log.stop_reason, len(log.rows)) == ("finished", 12)
+
+
+class ColorCamera(Camera):
+    def read(self):
+        ok, _ = super().read()
+        return ok, (np.full((4, 4, 3), (200, 100, 0), np.uint8) if ok else None)
+
+
+def test_ir_key_toggles_monochrome_frames_and_is_logged():
+    seen, keys = [], iter(["i", None, "i"])
+    log = run_live_session(
+        ColorCamera(5),
+        pipeline(),
+        Outputs(),
+        clock=Clock(),
+        new_calibrator=lambda: LiveCalibrator(duration_s=1, **CHECKS),
+        max_attempts=2,
+        show=lambda frame, lines, level: seen.append((frame, lines))
+        or next(keys, None),
+    )
+    mono = [bool((f == f[..., :1]).all()) for f, _ in seen]
+    # Frame 0 is color; i after it turns IR on for frames 1-2; i after frame 2
+    # turns it off again.
+    assert mono == [False, True, True, False, False]
+    assert [r["ir_sim"] for r in log.rows] == [False, True, True, False, False]
+    assert seen[1][1][-1].startswith("IR sim ON [i]   brightness")
+
+
+def test_ir_simulation_keeps_brightness():
+    frame = np.full((4, 4, 3), (200, 100, 0), np.uint8)
+    ir = simulate_ir(frame)
+    assert ir.shape == frame.shape and (ir == ir[..., :1]).all()
+    assert frame_brightness(ir) == frame_brightness(frame)

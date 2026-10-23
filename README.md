@@ -266,6 +266,13 @@ uv run python scripts/fit_switch_cut.py
 
 Set `deploy.switch.enabled: false` to run the single day model.
 
+**Testing the switch on yourself with a laptop webcam:** run `uv run python scripts/run_device.py`
+and press `i` in the preview, or start with `--ir`, to simulate an IR camera. Frames turn monochrome
+as in a day/night camera's IR mode. The banner shows the frame brightness, the cut, and which
+model scored the last window. Dim the room: once a window's average brightness falls below the
+cut, the night model takes over. `frames.csv` logs `ir_sim`, `brightness` and `route` for every
+frame.
+
 **Export for the device** (Phase 10) — reduce every trained model to plain numpy arrays (no
 scikit-learn or XGBoost needed on the board), then check the export against the original:
 
