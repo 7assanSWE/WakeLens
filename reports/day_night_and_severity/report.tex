@@ -9,8 +9,9 @@
 \usepackage{array}
 \usepackage{xcolor}
 \usepackage{listings}
-\usepackage{enumitem}
 \usepackage[hidelinks]{hyperref}
+\def\UrlBreaks{\do\/\do\.\do\_\do\-\do\,}
+\urlstyle{tt}
 
 \definecolor{codebg}{gray}{0.96}
 \lstset{
@@ -27,10 +28,9 @@
   xrightmargin=0.5em,
 }
 
-\newcommand{\code}[1]{\texttt{#1}}
-\newcommand{\src}[1]{\texttt{\small #1}}
+\newcommand{\code}[1]{\nolinkurl{#1}}
+\newcommand{\src}[1]{{\small\nolinkurl{#1}}}
 
-\setlist{itemsep=2pt, topsep=4pt}
 \setlength{\parskip}{0.5em}
 \setlength{\parindent}{0pt}
 
@@ -75,7 +75,7 @@ def frame_brightness(frame):
 rolling window buffer (\src{pipeline.py:245}).
 
 \paragraph{Window brightness.} A window is 30\,s long
-(\code{windowing.window\_s}) and is scored every 5\,s (\code{step\_s}), as set
+(\code{windowing.window_s}) and is scored every 5\,s (\code{step_s}), as set
 in \src{configs/default.yaml:82-83}. When a window is scored, its brightness is
 the mean of the per-frame values in the whole buffer
 (\src{pipeline.py:254-257}):
@@ -94,7 +94,7 @@ cut goes to the day model. If brightness is NaN, the comparison is false and
 the day model runs.
 
 \paragraph{Configuration.} The cut and the night model come from
-\src{configs/default.yaml:147-153}, and \code{load\_device\_model}
+\src{configs/default.yaml:147-153}, and \code{load_device_model}
 (\src{model.py:161-187}) loads both models:
 \begin{lstlisting}[language={}]
 switch:
@@ -104,14 +104,14 @@ switch:
   brightness_cut: 83.9
 \end{lstlisting}
 The day model is the one selected for the main dataset, NTHU-DDD. The shipped
-choice is \code{logistic\_regression}. The night model is the best model on the
-DROZY validation set, which is \code{ear\_threshold}. With
+choice is \code{logistic_regression}. The night model is the best model on the
+DROZY validation set, which is \code{ear_threshold}. With
 \code{enabled: false} the day model scores every window. The cut must lie
 strictly between 0 and 255 (\src{model.py:141-142}).
 
 \subsection{Where the value 83.9 comes from}
 
-\code{fit\_switch\_cut} (\src{switch.py:106-121}) puts the cut halfway between
+\code{fit_switch_cut} (\src{switch.py:106-121}) puts the cut halfway between
 the brightest night-source training window and the darkest day-source training
 window:
 \begin{lstlisting}
@@ -120,18 +120,18 @@ return float((night.max() + day.min()) / 2)
 If the two ranges overlap, the function raises an error, because no single
 threshold could separate them.
 
-\code{scripts/run\_eval\_switch.py} fits the cut on the training split only,
+\code{scripts/run_eval_switch.py} fits the cut on the training split only,
 with DROZY as the night source and NTHU-DDD as the day source. DROZY training
 windows reach at most 39.7 and NTHU-DDD windows start at 128.1, so the cut is
 $(39.7 + 128.1)/2 \approx 83.9$
-(\src{reports/combined/day\_night\_approaches.md}). In
-\src{switch\_report.csv}, every DROZY window went to the night model and every
+(\src{reports/combined/day_night_approaches.md}). In
+\src{switch_report.csv}, every DROZY window went to the night model and every
 NTHU-DDD window went to the day model.
 
-To use your own camera, \code{scripts/fit\_switch\_cut.py} applies the same
+To use your own camera, \code{scripts/fit_switch_cut.py} applies the same
 midpoint rule to your recordings. It reads windows from sessions whose
 \code{.session.json} tags \code{lighting} as \code{day} or \code{night}, and
-prints a value to paste into \code{deploy.switch.brightness\_cut}.
+prints a value to paste into \code{deploy.switch.brightness_cut}.
 
 \subsection{Limitations}
 
@@ -143,7 +143,7 @@ prints a value to paste into \code{deploy.switch.brightness\_cut}.
   \item \textbf{The switch lags.} Brightness is averaged over 30\,s, so after a
   sudden change in lighting the route flips only once enough frames in the
   window are on the other side of the cut. The route is checked every 5\,s.
-  \item \textbf{IR simulation alone does not switch models.} The \code{-{}-ir}
+  \item \textbf{IR simulation alone does not switch models.} The \code{--ir}
   flag and the \code{i} key (\src{src/drowsiness/deploy/camera.py:28}) make
   the frame monochrome but keep its brightness. Only an image darker than the
   cut moves the system to the night model.
@@ -171,7 +171,7 @@ is \code{ALARM}. Table~\ref{tab:levels} shows how they map to the outputs.
 \bottomrule
 \end{tabularx}
 \caption{Alert levels and outputs (\src{outputs.py:207-213},
-\src{warning\_controller.py:30-32}).}
+\src{warning_controller.py:30-32}).}
 \label{tab:levels}
 \end{table}
 
@@ -182,18 +182,18 @@ paths, and the reported level is the higher of the two
 
 \subsection{Path A: window scores}
 
-This path handles sustained drowsiness (\code{on\_window},
+This path handles sustained drowsiness (\code{on_window},
 \src{alert.py:96-131}). Every 5\,s the model selected in Section~1 scores the
 current 30\,s window.
 
 \begin{enumerate}
   \item A window counts as drowsy when its score is at least
-  \code{score\_threshold} (0.5).
-  \item After \code{windows\_to\_warn} = 2 drowsy windows in a row, the level
+  \code{score_threshold} (0.5).
+  \item After \code{windows_to_warn} = 2 drowsy windows in a row, the level
   goes from \code{NONE} to \code{WARNING} (mild). The time of the warning is
   recorded.
   \item If the latest window is still drowsy and at least
-  \code{escalate\_after\_s} = 10\,s have passed since the warning, the level
+  \code{escalate_after_s} = 10\,s have passed since the warning, the level
   goes to \code{ALARM} (severe):
 \begin{lstlisting}
 elif (self._window_level == AlertLevel.WARNING
@@ -201,7 +201,7 @@ elif (self._window_level == AlertLevel.WARNING
       and t_s - self._warned_at >= p.escalate_after_s):
     self._window_level = AlertLevel.ALARM
 \end{lstlisting}
-  \item After \code{windows\_to\_clear} = 2 non-drowsy windows in a row, the
+  \item After \code{windows_to_clear} = 2 non-drowsy windows in a row, the
   level drops from either \code{WARNING} or \code{ALARM} straight back to
   \code{NONE}. The clear check runs before the escalation check.
 \end{enumerate}
@@ -214,16 +214,16 @@ non-drowsy windows in a row do not appear in between.
 
 \subsection{Path B: eye closure}
 
-This path catches microsleeps (\code{on\_frame}, \src{alert.py:133-152}). It
+This path catches microsleeps (\code{on_frame}, \src{alert.py:133-152}). It
 runs on every frame and does not depend on the model or the windows.
 
 The pipeline tracks how long the eyes have been closed
 (\src{pipeline.py:227-235}). An eye counts as closed when its EAR divided by
 the driver's calibrated EAR baseline is below
-\code{ear\_norm\_closed\_threshold} = 0.7 (\src{default.yaml:63}). If the eyes
-stay closed for \code{eyes\_closed\_alarm\_s} = 2.0\,s or longer, the level
+\code{ear_norm_closed_threshold} = 0.7 (\src{default.yaml:63}). If the eyes
+stay closed for \code{eyes_closed_alarm_s} = 2.0\,s or longer, the level
 jumps straight to \code{ALARM} without a warning first. The alarm stays on
-until the eyes are open again and at least \code{alarm\_min\_s} = 3.0\,s have
+until the eyes are open again and at least \code{alarm_min_s} = 3.0\,s have
 passed since it fired. Frames where the face is not measured (NaN) neither
 raise nor clear this alarm.
 
@@ -260,10 +260,10 @@ commands reach the ESP32. It does not change how severity is decided.
   more is sent until the level rises above it (for example from mild to
   severe) or returns to \code{NONE}. For 2\,s after a STOP press, mild and
   severe commands are ignored and retried on later frames
-  (\src{warning\_controller.py:46, 92-103}).
+  (\src{warning_controller.py:46, 92-103}).
   \item At startup and after calibration, the ESP32 plays indicator patterns
-  built from mild and severe pulses (\code{STARTUP\_PATTERN},
-  \code{READY\_PATTERN}). These do not mean drowsiness was detected, and a real
+  built from mild and severe pulses (\code{STARTUP_PATTERN},
+  \code{READY_PATTERN}). These do not mean drowsiness was detected, and a real
   alert interrupts them.
   \item No alert can fire until the 30\,s live calibration has been accepted.
   The pipeline does not score windows or track eye closure while it calibrates
