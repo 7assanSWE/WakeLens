@@ -6,268 +6,151 @@
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{booktabs}
 \usepackage{tabularx}
-\usepackage{array}
-\usepackage{xcolor}
-\usepackage{listings}
-\usepackage[hidelinks]{hyperref}
-\def\UrlBreaks{\do\/\do\.\do\_\do\-\do\,}
-\urlstyle{tt}
 
-\definecolor{codebg}{gray}{0.96}
-\lstset{
-  language=Python,
-  basicstyle=\ttfamily\small,
-  backgroundcolor=\color{codebg},
-  frame=single,
-  rulecolor=\color{gray!40},
-  columns=fullflexible,
-  keepspaces=true,
-  breaklines=true,
-  showstringspaces=false,
-  xleftmargin=0.5em,
-  xrightmargin=0.5em,
-}
-
-\newcommand{\code}[1]{\nolinkurl{#1}}
-\newcommand{\src}[1]{{\small\nolinkurl{#1}}}
-
-\setlength{\parskip}{0.5em}
+\setlength{\parskip}{0.6em}
 \setlength{\parindent}{0pt}
 
 \title{WakeLens: Day/Night Model Switching and Alert Severity}
 \author{}
-\date{Code reviewed at commit \code{65a2c80}}
+\date{}
 
 \begin{document}
 
 \maketitle
-
-\section*{Scope}
+\vspace{-2em}
 
 This report answers two questions about the WakeLens drowsiness detector:
 \begin{enumerate}
-  \item What makes the system switch between the day model and the night model?
-  \item What makes it label drowsiness as mild or severe?
+  \item How does the system choose between the day model and the night model?
+  \item How does it decide whether drowsiness is mild or severe?
 \end{enumerate}
-File and line references point to the repository at commit \code{65a2c80}.
 
 \section{Day model or night model}
 
-The switch looks at one thing: how bright the camera image is. For each
-30-second window, the system averages the gray level (0 to 255) of the frames.
-If the average is below a fixed cut, the night model scores the window.
-Otherwise the day model does.
+The system chooses a model based on one thing: how bright the camera image
+is.
 
-The decision does not use the clock, the time of day, a light sensor, the
-camera's IR-mode flag, colour or saturation, face or landmark quality, or
-anything the model outputs.
-
-\subsection{How the decision is made}
-
-\paragraph{Frame brightness.} Each frame is converted to grayscale and its
-pixels are averaged (\src{src/drowsiness/evaluation/switch.py:19-21}):
-\begin{lstlisting}
-def frame_brightness(frame):
-    return float(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).mean())
-\end{lstlisting}
-\code{RealtimePipeline.process} calls this on every frame
-(\src{src/drowsiness/deploy/pipeline.py:196}) and stores the value in the
-rolling window buffer (\src{pipeline.py:245}).
-
-\paragraph{Window brightness.} A window is 30\,s long
-(\code{windowing.window_s}) and is scored every 5\,s (\code{step_s}), as set
-in \src{configs/default.yaml:82-83}. When a window is scored, its brightness is
-the mean of the per-frame values in the whole buffer
-(\src{pipeline.py:254-257}):
-\begin{lstlisting}
-if isinstance(model, ModelSwitch):
-    result.route, model = model.choose(float(buffer["brightness"].mean()))
-\end{lstlisting}
-
-\paragraph{The rule.} \src{src/drowsiness/deploy/model.py:151-153}:
-\begin{lstlisting}
-def route(self, brightness):
-    return NIGHT if brightness < self.cut else DAY
-\end{lstlisting}
-A window darker than the cut goes to the night model. A window at or above the
-cut goes to the day model. If brightness is NaN, the comparison is false and
-the day model runs.
-
-\paragraph{Configuration.} The cut and the night model come from
-\src{configs/default.yaml:147-153}, and \code{load_device_model}
-(\src{model.py:161-187}) loads both models:
-\begin{lstlisting}[language={}]
-switch:
-  enabled: true
-  night_dataset: drozy       # near-infrared, lights-off video
-  night_model: null          # null = best on validation
-  brightness_cut: 83.9
-\end{lstlisting}
-The day model is the one selected for the main dataset, NTHU-DDD. The shipped
-choice is \code{logistic_regression}. The night model is the best model on the
-DROZY validation set, which is \code{ear_threshold}. With
-\code{enabled: false} the day model scores every window. The cut must lie
-strictly between 0 and 255 (\src{model.py:141-142}).
-
-\subsection{Where the value 83.9 comes from}
-
-\code{fit_switch_cut} (\src{switch.py:106-121}) puts the cut halfway between
-the brightest night-source training window and the darkest day-source training
-window:
-\begin{lstlisting}
-return float((night.max() + day.min()) / 2)
-\end{lstlisting}
-If the two ranges overlap, the function raises an error, because no single
-threshold could separate them.
-
-\code{scripts/run_eval_switch.py} fits the cut on the training split only,
-with DROZY as the night source and NTHU-DDD as the day source. DROZY training
-windows reach at most 39.7 and NTHU-DDD windows start at 128.1, so the cut is
-$(39.7 + 128.1)/2 \approx 83.9$
-(\src{reports/combined/day_night_approaches.md}). In
-\src{switch_report.csv}, every DROZY window went to the night model and every
-NTHU-DDD window went to the day model.
-
-To use your own camera, \code{scripts/fit_switch_cut.py} applies the same
-midpoint rule to your recordings. It reads windows from sessions whose
-\code{.session.json} tags \code{lighting} as \code{day} or \code{night}, and
-prints a value to paste into \code{deploy.switch.brightness_cut}.
-
-\subsection{Limitations}
+It watches the driver in 30-second windows and checks a new window every
+5 seconds. For each window, it measures the average brightness of the image
+on a scale from 0 (black) to 255 (white).
 
 \begin{itemize}
-  \item \textbf{``Night'' means a dark image.} DROZY's infrared camera lights
-  the face itself, so its lights-on and lights-off sessions have similar gray
-  levels, roughly 16 to 36. In practice the switch separates a dark IR image
-  from a bright RGB webcam image. It does not detect room lighting.
-  \item \textbf{The switch lags.} Brightness is averaged over 30\,s, so after a
-  sudden change in lighting the route flips only once enough frames in the
-  window are on the other side of the cut. The route is checked every 5\,s.
-  \item \textbf{IR simulation alone does not switch models.} The \code{--ir}
-  flag and the \code{i} key (\src{src/drowsiness/deploy/camera.py:28}) make
-  the frame monochrome but keep its brightness. Only an image darker than the
-  cut moves the system to the night model.
-  \item \textbf{Logging.} \code{frames.csv} records \code{brightness} and
-  \code{route} for every frame (\src{session.py:239}).
+  \item If the brightness is below \textbf{83.9}, the \textbf{night model} is
+  used.
+  \item If it is 83.9 or higher, the \textbf{day model} is used.
+\end{itemize}
+
+Nothing else affects the choice. The system does not look at the clock, a
+light sensor, the camera's settings, or the colours in the image.
+
+\subsection*{Where the value 83.9 comes from}
+
+The two models were trained on different recordings. The day model learned
+from normal camera video (the NTHU-DDD dataset). The night model learned from
+infrared video recorded in the dark (the DROZY dataset).
+
+In the training recordings, the brightest night video had a brightness of
+39.7 and the darkest day video had 128.1. The cut of 83.9 is halfway between
+them. With this cut, every test recording went to the right model.
+
+\subsection*{Things to keep in mind}
+
+\begin{itemize}
+  \item \textbf{``Night'' really means ``dark image''.} An infrared camera
+  lights the face itself, so its images look dark whether the room lights are
+  on or off. In practice the switch tells an infrared image apart from a
+  normal camera image. It does not measure how dark the room is.
+  \item \textbf{The switch is not instant.} Because brightness is averaged
+  over 30 seconds, a sudden change in lighting takes a while to move the
+  average past the cut.
+  \item \textbf{The cut should be re-measured on the real camera.} 83.9 fits
+  the two training datasets. A different camera needs a new value, measured
+  from a few minutes of day footage and a few minutes of night footage.
 \end{itemize}
 
 \section{Mild or severe}
 
-``Mild'' and ``severe'' are the names of the commands sent to the ESP32
-warning unit. Inside the software there are three alert levels
-(\src{src/drowsiness/deploy/alert.py:24-29}). Mild is \code{WARNING} and severe
-is \code{ALARM}. Table~\ref{tab:levels} shows how they map to the outputs.
+The system has three alert levels:
 
-\begin{table}[h]
-\centering
-\small
-\begin{tabularx}{\textwidth}{@{}lllX@{}}
+\begin{center}
+\begin{tabularx}{0.85\textwidth}{@{}llX@{}}
 \toprule
-\code{AlertLevel} & ESP32 command & ESP32 pin & Laptop and GPIO output \\
+Level & Name & What the driver gets \\
 \midrule
-\code{NONE} (0)    & \code{stop()}   & 33 & no alert \\
-\code{WARNING} (1) & \code{mild()}   & 7  & orange banner, beep every 3\,s, GPIO pin 11 \\
-\code{ALARM} (2)   & \code{severe()} & 15 & red banner, beep every 0.7\,s, GPIO pin 13 \\
+None   & no alert & nothing \\
+Mild   & warning  & orange screen banner and a beep every 3 seconds \\
+Severe & alarm    & red screen banner and a beep every 0.7 seconds \\
 \bottomrule
 \end{tabularx}
-\caption{Alert levels and outputs (\src{outputs.py:207-213},
-\src{warning_controller.py:30-32}).}
-\label{tab:levels}
-\end{table}
+\end{center}
 
-The level comes from \code{AlertController} in \src{alert.py}. It follows fixed
-rules and never reacts to a single model output. It has two independent
-paths, and the reported level is the higher of the two
-(\src{alert.py:88-94}).
+On the car hardware, the mild and severe levels are sent to the warning unit
+as two separate signals.
 
-\subsection{Path A: window scores}
+A severe alert can be reached in two ways. Whichever way gives the higher
+level wins.
 
-This path handles sustained drowsiness (\code{on_window},
-\src{alert.py:96-131}). Every 5\,s the model selected in Section~1 scores the
-current 30\,s window.
+\subsection*{Way 1: drowsiness that keeps going}
 
-\begin{enumerate}
-  \item A window counts as drowsy when its score is at least
-  \code{score_threshold} (0.5).
-  \item After \code{windows_to_warn} = 2 drowsy windows in a row, the level
-  goes from \code{NONE} to \code{WARNING} (mild). The time of the warning is
-  recorded.
-  \item If the latest window is still drowsy and at least
-  \code{escalate_after_s} = 10\,s have passed since the warning, the level
-  goes to \code{ALARM} (severe):
-\begin{lstlisting}
-elif (self._window_level == AlertLevel.WARNING
-      and self._drowsy_run > 0
-      and t_s - self._warned_at >= p.escalate_after_s):
-    self._window_level = AlertLevel.ALARM
-\end{lstlisting}
-  \item After \code{windows_to_clear} = 2 non-drowsy windows in a row, the
-  level drops from either \code{WARNING} or \code{ALARM} straight back to
-  \code{NONE}. The clear check runs before the escalation check.
-\end{enumerate}
-
-On this path, severity depends on how long drowsiness lasts, not on how high
-the score is. A score of 0.51 and a score of 0.99 have the same effect. With
-the default 5\,s step, the second drowsy window after the warning triggers the
-alarm. That is about 15\,s after the first drowsy window ends, as long as two
-non-drowsy windows in a row do not appear in between.
-
-\subsection{Path B: eye closure}
-
-This path catches microsleeps (\code{on_frame}, \src{alert.py:133-152}). It
-runs on every frame and does not depend on the model or the windows.
-
-The pipeline tracks how long the eyes have been closed
-(\src{pipeline.py:227-235}). An eye counts as closed when its EAR divided by
-the driver's calibrated EAR baseline is below
-\code{ear_norm_closed_threshold} = 0.7 (\src{default.yaml:63}). If the eyes
-stay closed for \code{eyes_closed_alarm_s} = 2.0\,s or longer, the level
-jumps straight to \code{ALARM} without a warning first. The alarm stays on
-until the eyes are open again and at least \code{alarm_min_s} = 3.0\,s have
-passed since it fired. Frames where the face is not measured (NaN) neither
-raise nor clear this alarm.
-
-\subsection{Summary of the rules}
-
-\begin{table}[h]
-\centering
-\small
-\begin{tabularx}{\textwidth}{@{}lX@{}}
-\toprule
-Result & Condition \\
-\midrule
-Mild (\code{WARNING}) & Two 30\,s windows in a row score 0.5 or more, and no
-eyes-closed alarm is active. \\
-Severe (\code{ALARM}) & Either drowsiness continues at least 10\,s after the
-warning, or the eyes stay closed for 2\,s or more. \\
-No alert & Two windows in a row score below 0.5, and the eyes are open with
-any eyes-closed alarm more than 3\,s old. \\
-\bottomrule
-\end{tabularx}
-\caption{When each level is raised and cleared. All thresholds are in
-\code{deploy.alert}, \src{configs/default.yaml:137-143}.}
-\end{table}
-
-\subsection{How the ESP32 receives the levels}
-
-The code in \src{src/drowsiness/deploy/outputs.py:186-259} controls when
-commands reach the ESP32. It does not change how severity is decided.
+Every 5 seconds, the model looks at the last 30 seconds and decides whether
+the driver looks drowsy.
 
 \begin{itemize}
-  \item A command is sent only when the target level changes. \code{mild()}
-  and \code{severe()} are single 0.1\,s pulses, not held signals.
-  \item Pressing the physical STOP button silences the current level. Nothing
-  more is sent until the level rises above it (for example from mild to
-  severe) or returns to \code{NONE}. For 2\,s after a STOP press, mild and
-  severe commands are ignored and retried on later frames
-  (\src{warning_controller.py:46, 92-103}).
-  \item At startup and after calibration, the ESP32 plays indicator patterns
-  built from mild and severe pulses (\code{STARTUP_PATTERN},
-  \code{READY_PATTERN}). These do not mean drowsiness was detected, and a real
-  alert interrupts them.
-  \item No alert can fire until the 30\,s live calibration has been accepted.
-  The pipeline does not score windows or track eye closure while it calibrates
-  (\src{pipeline.py:206-221}).
+  \item \textbf{Mild:} the model says ``drowsy'' two times in a row.
+  \item \textbf{Severe:} the driver is still drowsy 10 seconds or more after
+  the mild warning started.
+  \item \textbf{Back to none:} the model says ``not drowsy'' two times in a
+  row. This clears both mild and severe.
+\end{itemize}
+
+What matters here is how long the drowsiness lasts, not how strongly the
+model believes it. A window that is barely drowsy counts the same as one that
+is clearly drowsy. In practice, severe follows about 15 seconds after the
+first drowsy window, if the driver stays drowsy.
+
+\subsection*{Way 2: eyes closed}
+
+This check runs on every camera frame and does not wait for the model. It is
+there to catch a microsleep.
+
+Before driving, the system spends 30 seconds learning how open the driver's
+eyes normally are. After that, an eye counts as closed when it is less than
+70\% as open as that normal level.
+
+\begin{itemize}
+  \item \textbf{Severe:} the eyes stay closed for \textbf{2 seconds} or more.
+  The system goes straight to severe, with no mild warning first.
+  \item \textbf{Back to none:} the eyes are open again and the alarm has
+  lasted at least 3 seconds.
+\end{itemize}
+
+\subsection*{Summary}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Result & When it happens \\
+\midrule
+Mild   & The driver looks drowsy in two checks in a row. \\
+Severe & The driver is still drowsy 10 seconds after the warning, \emph{or}
+the eyes stay closed for 2 seconds. \\
+None   & The driver looks alert in two checks in a row, and the eyes are
+open. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection*{Other details}
+
+\begin{itemize}
+  \item No alerts are given during the first 30 seconds, while the system
+  learns the driver's normal eye opening.
+  \item The driver can press the STOP button to silence an alert. The system
+  stays quiet until the alert gets worse (mild to severe) or ends. New alerts
+  are blocked for 2 seconds after the button is pressed.
+  \item When the system starts, and again when it has finished learning the
+  driver's eyes, the warning unit flashes a short pattern. These patterns are
+  only status signals and do not mean the driver is drowsy.
 \end{itemize}
 
 \end{document}
