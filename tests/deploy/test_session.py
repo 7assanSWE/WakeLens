@@ -86,7 +86,7 @@ def pipeline(face=True):
         extractor=FaceExtractor(face),
         calibrator=LiveCalibrator(duration_s=1, **CHECKS),
         model=Half(),
-        alert=AlertController(AlertPolicy(0.5, 2, 2, 10, 2, 3)),
+        alert=AlertController(AlertPolicy()),
         fps=10,
         window_s=1,
         step_s=0.5,

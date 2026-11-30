@@ -1,17 +1,20 @@
-"""Deterministic alert logic: model scores in, alert level out.
+"""Deterministic alert logic: eye closure in, alert level out.
 
-The alert is never driven by a single raw model output. Two sources feed it:
+Two simple rules, driven only by how long the eyes stay closed:
 
-- **Windows** (every ``step_s``): a window is drowsy when its score reaches
-  ``score_threshold``. ``windows_to_warn`` consecutive drowsy windows raise a
-  WARNING; if drowsiness continues for ``escalate_after_s`` it becomes an
-  ALARM. ``windows_to_clear`` consecutive non-drowsy windows clear either.
-- **Frames**: eyes continuously closed for ``eyes_closed_warning_s`` raise a
-  WARNING at once, and for ``eyes_closed_alarm_s`` an ALARM (a microsleep
-  cannot wait for the next window). Either latches until the eyes are open
-  again and ``alarm_min_s`` has passed since it was raised.
+- **Mild** (``WARNING``): the eyes stay closed for ``mild_closure_s``.
+- **Severe** (``ALARM``): the eyes stay closed for ``severe_closure_s``, or a
+  second mild closure starts within ``repeat_window_s`` of the previous one.
+- **Stop**: once the driver is awake - eyes open for ``open_to_clear_s`` -
+  the alert stops, as long as it has been on for ``min_alert_s`` (so a
+  buzz is never too short to notice).
 
-The reported level is the higher of the two.
+While the face is not measured (``closure_s`` is NaN) nothing is raised or
+cleared; the pipeline resets the closure timer after a short gap.
+
+The window model's score is not part of the alert: it lingers for the whole
+window (30 s) after the eyes reopen, which kept alarms going for an awake
+driver. It is still computed for the screen and the logs.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from typing import Any
 
 
 class AlertLevel(IntEnum):
-    """Escalating alert levels (e.g. none / vibration / sound + LED)."""
+    """Escalating alert levels: none, mild (WARNING), severe (ALARM)."""
 
     NONE = 0
     WARNING = 1
@@ -32,27 +35,20 @@ class AlertLevel(IntEnum):
 
 @dataclass(frozen=True)
 class AlertPolicy:
-    """Alert thresholds (``deploy.alert`` in the config)."""
+    """Alert thresholds in seconds (``deploy.alert`` in the config)."""
 
-    score_threshold: float
-    windows_to_warn: int
-    windows_to_clear: int
-    escalate_after_s: float
-    eyes_closed_alarm_s: float
-    alarm_min_s: float
-    eyes_closed_warning_s: float | None = None  # None: no eye-closure WARNING
+    mild_closure_s: float = 0.8
+    severe_closure_s: float = 2.0
+    repeat_window_s: float = 30.0
+    open_to_clear_s: float = 0.3
+    min_alert_s: float = 1.0
 
     def __post_init__(self) -> None:
         """Validate the thresholds."""
-        if self.windows_to_warn < 1 or self.windows_to_clear < 1:
-            raise ValueError("windows_to_warn and windows_to_clear must be >= 1")
-        if min(self.escalate_after_s, self.eyes_closed_alarm_s, self.alarm_min_s) < 0:
+        if not 0 < self.mild_closure_s < self.severe_closure_s:
+            raise ValueError("Need 0 < mild_closure_s < severe_closure_s")
+        if min(self.repeat_window_s, self.open_to_clear_s, self.min_alert_s) < 0:
             raise ValueError("Alert durations must be >= 0")
-        warning = self.eyes_closed_warning_s
-        if warning is not None and not 0 < warning < self.eyes_closed_alarm_s:
-            raise ValueError(
-                "eyes_closed_warning_s must be > 0 and below eyes_closed_alarm_s"
-            )
 
     @classmethod
     def from_config(cls, config: dict[str, Any]) -> AlertPolicy:
@@ -72,99 +68,72 @@ class AlertEvent:
 
 @dataclass
 class AlertController:
-    """Feeds window scores and per-frame eye closure into the alert level."""
+    """Turns the running eye-closure duration of each frame into an alert level."""
 
     policy: AlertPolicy
     events: list[AlertEvent] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Start with no alert."""
-        self._window_level = AlertLevel.NONE
-        self._drowsy_run = 0
-        self._clear_run = 0
-        self._drowsy_since: float | None = None
-        self._warned_at = 0.0
-        self._eyes_level = AlertLevel.NONE
-        self._eyes_since = 0.0
         self._level = AlertLevel.NONE
+        self._raised_at = 0.0
+        self._open_since: float | None = None
+        self._last_mild_at: float | None = None
+        self._closure_counted = False  # the current closure already raised mild
 
     @property
     def level(self) -> AlertLevel:
         """Current alert level."""
         return self._level
 
-    def _update(self, t_s: float, reason: str) -> AlertLevel:
-        new = max(self._window_level, self._eyes_level)
-        if new != self._level:
-            self.events.append(AlertEvent(t_s, self._level, new, reason))
-            self._level = new
-        return new
+    def _set(self, level: AlertLevel, t_s: float, reason: str) -> AlertLevel:
+        if level != self._level:
+            self.events.append(AlertEvent(t_s, self._level, level, reason))
+            self._level = level
+        return level
 
-    def on_window(self, t_s: float, score: float) -> AlertLevel:
-        """Update with a window score (``t_s`` = window end time).
-
-        Raises:
-            ValueError: If the score is not finite.
-        """
-        if not math.isfinite(score):
-            raise ValueError(f"Window score must be finite, got {score}")
-        p = self.policy
-        if score >= p.score_threshold:
-            self._drowsy_run += 1
-            self._clear_run = 0
-            if self._drowsy_since is None:
-                self._drowsy_since = t_s
-        else:
-            self._clear_run += 1
-            self._drowsy_run = 0
-            self._drowsy_since = None
-
-        reason = f"window score {score:.2f}"
-        if self._window_level == AlertLevel.NONE:
-            if self._drowsy_run >= p.windows_to_warn:
-                self._window_level = AlertLevel.WARNING
-                self._warned_at = t_s
-                reason += f" ({self._drowsy_run} drowsy windows)"
-        elif self._clear_run >= p.windows_to_clear:
-            self._window_level = AlertLevel.NONE
-            reason += f" ({self._clear_run} alert windows)"
-        elif (
-            self._window_level == AlertLevel.WARNING
-            and self._drowsy_run > 0
-            and t_s - self._warned_at >= p.escalate_after_s
-        ):
-            self._window_level = AlertLevel.ALARM
-            reason += f" (drowsy for {t_s - self._warned_at:.0f} s since warning)"
-        return self._update(t_s, reason)
+    def _raise(self, level: AlertLevel, t_s: float, reason: str) -> AlertLevel:
+        self._raised_at = t_s
+        return self._set(max(level, self._level), t_s, reason)
 
     def on_frame(self, t_s: float, closure_s: float) -> AlertLevel:
-        """Update with the running eye-closure duration of one frame.
+        """Update with one frame's running eye-closure duration (0 = eyes open).
 
         ``closure_s`` is NaN when the face is not measured; that neither
-        raises nor clears an eye-closure alert.
+        raises nor clears an alert.
         """
         p = self.policy
         if math.isnan(closure_s):
             return self._level
-        if closure_s >= p.eyes_closed_alarm_s and self._eyes_level < AlertLevel.ALARM:
-            return self._raise_eyes(AlertLevel.ALARM, t_s, closure_s)
+        if closure_s > 0:
+            self._open_since = None
+            if closure_s >= p.mild_closure_s and not self._closure_counted:
+                self._mild(t_s, closure_s)
+            if closure_s >= p.severe_closure_s and self._level < AlertLevel.ALARM:
+                self._raise(AlertLevel.ALARM, t_s, f"eyes closed {closure_s:.1f} s")
+            return self._level
+
+        self._closure_counted = False
+        if self._level == AlertLevel.NONE:
+            return self._level
+        if self._open_since is None:
+            self._open_since = t_s
         if (
-            p.eyes_closed_warning_s is not None
-            and closure_s >= p.eyes_closed_warning_s
-            and self._eyes_level == AlertLevel.NONE
+            t_s - self._open_since >= p.open_to_clear_s
+            and t_s - self._raised_at >= p.min_alert_s
         ):
-            return self._raise_eyes(AlertLevel.WARNING, t_s, closure_s)
-        if (
-            self._eyes_level != AlertLevel.NONE
-            and closure_s == 0.0
-            and t_s - self._eyes_since >= p.alarm_min_s
-        ):
-            self._eyes_level = AlertLevel.NONE
-            return self._update(t_s, "eyes open again")
+            return self._set(AlertLevel.NONE, t_s, "eyes open again")
         return self._level
 
-    def _raise_eyes(
-        self, level: AlertLevel, t_s: float, closure_s: float
-    ) -> AlertLevel:
-        self._eyes_level, self._eyes_since = level, t_s
-        return self._update(t_s, f"eyes closed {closure_s:.1f} s")
+    def _mild(self, t_s: float, closure_s: float) -> None:
+        """A closure reached the mild threshold: mild, or severe if it repeats."""
+        self._closure_counted = True
+        previous, self._last_mild_at = self._last_mild_at, t_s
+        if previous is not None and t_s - previous <= self.policy.repeat_window_s:
+            self._raise(
+                AlertLevel.ALARM,
+                t_s,
+                f"second mild closure within {t_s - previous:.0f} s",
+            )
+        else:
+            self._raise(AlertLevel.WARNING, t_s, f"eyes closed {closure_s:.1f} s")

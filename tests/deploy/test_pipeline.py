@@ -25,7 +25,7 @@ from drowsiness.windowing.windows import STAT_NAMES, make_windows
 FPS = 10.0
 CAL_S, WINDOW_S, STEP_S = 3.0, 4.0, 2.0
 CHECKS = dict(min_valid_fraction=0.8, max_ear_rel_iqr=0.2, min_ear_baseline=0.15)
-POLICY = AlertPolicy(0.5, 2, 2, 10.0, 1.5, 1.0)
+POLICY = AlertPolicy(mild_closure_s=0.8, severe_closure_s=1.5)
 
 
 def face(index: int, lid: float, mouth_open: float = 0.0, pitch: float = 0.0):

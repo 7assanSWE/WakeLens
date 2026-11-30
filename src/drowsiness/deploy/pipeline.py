@@ -4,9 +4,10 @@ Per frame: landmarks (Phase 1) -> geometry features (Phase 2) -> live
 calibration for the first ``calibration.duration_s`` seconds (Phase 3),
 then normalization against it -> a rolling window of ``window_s`` seconds
 (Phase 4) -> every ``step_s`` seconds the window's statistics are scored by
-the model (Phase 6) -> the alert controller decides the alert level. With a
-:class:`ModelSwitch`, the window's mean frame brightness picks the day or the
-night model.
+the model (Phase 6), for display and logs. The alert level comes from the
+eye-closure duration of each frame alone (see :mod:`drowsiness.deploy.alert`).
+With a :class:`ModelSwitch`, the window's mean frame brightness picks the day
+or the night model.
 
 Time is video time, ``frame_timestamp_ms(frame_index, fps)``, as in the
 offline pipeline, so a live session reproduces the offline windows exactly.
@@ -270,10 +271,6 @@ class RealtimePipeline:
         tic = time.perf_counter()
         t_s = t_ms / 1000.0
         self.alert.on_frame(t_s, closure_s)
-        if result.score is not None:
-            self.alert.on_window(
-                frame_timestamp_ms(frame_index + 1, self.fps) / 1000.0, result.score
-            )
         latency["alert"] = (time.perf_counter() - tic) * 1000
 
         result.face = face
