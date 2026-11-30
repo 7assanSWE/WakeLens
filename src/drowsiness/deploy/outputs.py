@@ -8,6 +8,7 @@ LED or vibration motor for WARNING, a buzzer for ALARM).
 from __future__ import annotations
 
 import logging
+import queue
 import sys
 import threading
 from collections.abc import Callable, Sequence
@@ -181,15 +182,20 @@ STARTUP_PATTERN = (
     (AlertLevel.ALARM, 1.0),
 )
 READY_PATTERN = ((AlertLevel.WARNING, 3.0),)
+_CLOSE = object()  # tells the ESP32 worker to stop
 
 
 class Esp32Output:
     """Turns alert-level changes into warning_controller pulses (mild/severe/stop).
 
+    Each pulse holds its pin for ``PULSE_S``, so every command runs on one
+    worker thread, in order, and the video loop never waits for it.
+
     Also plays two indicator patterns on the ESP32: STARTUP_PATTERN when it is
     created (the detector is on) and READY_PATTERN when calibration finishes.
-    A real alert interrupts a pattern. A physical STOP press silences the current
-    alert: nothing is re-sent until the level escalates beyond it or returns to NONE.
+    Any new command (a real alert) cuts a playing pattern short. A physical
+    STOP press silences the current alert: nothing is re-sent until the level
+    escalates beyond it or returns to NONE.
     """
 
     PULSE_S = 0.1  # how long warning_controller holds one command pulse
@@ -197,11 +203,12 @@ class Esp32Output:
     def __init__(self, controller: Any) -> None:  # noqa: ANN401
         """Wrap the warning_controller module and play the startup pattern."""
         self.c = controller
-        self._sent = AlertLevel.NONE  # what the ESP32 was last told
+        self._sent = AlertLevel.NONE  # what the ESP32 was last told to do
         self._silenced = AlertLevel.NONE  # level acknowledged by the STOP button
         self._playing = threading.Event()  # set while an indicator pattern plays
-        self._abort = threading.Event()  # set to cut a pattern short
-        self._thread: threading.Thread | None = None
+        self._queue: queue.Queue[Any] = queue.Queue()
+        self._worker = threading.Thread(target=self._work, daemon=True)
+        self._worker.start()
         self._announce(STARTUP_PATTERN)
 
     def _command(self, level: AlertLevel) -> bool:
@@ -212,40 +219,52 @@ class Esp32Output:
         }[level]
         return send()
 
-    def _announce(self, pattern: tuple[tuple[AlertLevel, float], ...]) -> None:
-        self._end_pattern()
-        self._abort.clear()
-        self._playing.set()
-        self._thread = threading.Thread(target=self._play, args=(pattern,), daemon=True)
-        self._thread.start()
+    def _work(self) -> None:
+        """Send queued commands and patterns in order until closed."""
+        item = self._queue.get()
+        while item is not _CLOSE:
+            try:
+                if isinstance(item, AlertLevel):
+                    self._command(item)
+                    item = self._queue.get()
+                else:
+                    item = self._play(item)
+            except Exception:
+                logger.exception("ESP32 command failed")
+                item = self._queue.get()
 
-    def _play(self, pattern: tuple[tuple[AlertLevel, float], ...]) -> None:
+    def _play(
+        self, pattern: tuple[tuple[AlertLevel, float], ...]
+    ) -> Any:  # noqa: ANN401
+        """Play a pattern; return the queued item that cut it short, if any."""
+        self._playing.set()
         try:
             for level, seconds in pattern:
                 self._command(level)
-                self._abort.wait(max(seconds - self.PULSE_S, 0.0))
+                try:
+                    interrupt = self._queue.get(timeout=max(seconds - self.PULSE_S, 0))
+                except queue.Empty:
+                    interrupt = None
                 self._command(AlertLevel.NONE)
-                if self._abort.is_set():
-                    break
+                if interrupt is not None:
+                    return interrupt
         finally:
-            self._sent = AlertLevel.NONE
             self._playing.clear()
+        return self._queue.get()
 
-    def _end_pattern(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            self._abort.set()
-            self._thread.join()
+    def _announce(self, pattern: tuple[tuple[AlertLevel, float], ...]) -> None:
+        self._playing.set()  # until the worker has played it
+        self._sent = AlertLevel.NONE  # a pattern ends with STOP
+        self._queue.put(pattern)
 
     def on_calibrated(self) -> None:
         """Signal on the ESP32 that calibration finished and detection is live."""
         self._announce(READY_PATTERN)
 
     def update(self, level: AlertLevel, t_s: float) -> None:
-        """Send a command only when the target level differs from the last one sent."""
-        if self._playing.is_set():
-            if level == AlertLevel.NONE:
-                return  # let the indicator finish
-            self._end_pattern()  # a real alert takes over
+        """Queue a command only when the target level differs from the last one."""
+        if self._playing.is_set() and level == AlertLevel.NONE:
+            return  # let the indicator finish; a real alert will cut it short
         if self.c.was_stopped():
             self._silenced, self._sent = level, AlertLevel.NONE
         if level == AlertLevel.NONE:
@@ -255,12 +274,13 @@ class Esp32Output:
             return
         if target != AlertLevel.NONE and self.c.lockout_active():
             return  # retry next frame, once the 2 s lockout ends
-        if self._command(target):
-            self._sent = target
+        self._sent = target
+        self._queue.put(target)
 
     def close(self) -> None:
         """Cut any pattern, silence the ESP32 and release the pins."""
-        self._end_pattern()
+        self._queue.put(_CLOSE)
+        self._worker.join(timeout=2.0)
         self.c.stop()
         self.c.cleanup()
 

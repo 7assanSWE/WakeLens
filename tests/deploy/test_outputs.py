@@ -1,10 +1,12 @@
 import logging
+import time
 
 import pytest
 
 from drowsiness.config import load_config
 from drowsiness.deploy.alert import AlertLevel
 from drowsiness.deploy.outputs import (
+    Esp32Output,
     GpioOutput,
     LogOutput,
     MultiOutput,
@@ -125,3 +127,92 @@ def test_build_outputs_from_config():
     assert [type(o).__name__ for o in quiet.outputs] == ["LogOutput"]
     loud = build_outputs(config, sound=True, gpio=False)
     assert [type(o).__name__ for o in loud.outputs] == ["LogOutput", "SoundOutput"]
+
+
+class FakeEsp32:
+    """Stands in for warning_controller: records commands, optionally slow."""
+
+    def __init__(self, delay_s=0.0):
+        self.calls = []
+        self.delay_s = delay_s
+        self.stop_pressed = False
+        self.lockout = False
+
+    def _send(self, name):
+        time.sleep(self.delay_s)
+        self.calls.append(name)
+        return True
+
+    def mild(self):
+        return self._send("mild")
+
+    def severe(self):
+        return self._send("severe")
+
+    def stop(self):
+        return self._send("stop")
+
+    def was_stopped(self):
+        pressed, self.stop_pressed = self.stop_pressed, False
+        return pressed
+
+    def lockout_active(self):
+        return self.lockout
+
+    def cleanup(self):
+        self.calls.append("cleanup")
+
+
+def wait_until(condition, timeout_s=2.0):
+    deadline = time.monotonic() + timeout_s
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.005)
+
+
+def test_esp32_update_never_waits_for_a_pulse():
+    c = FakeEsp32(delay_s=0.3)
+    out = Esp32Output(c)
+    tic = time.monotonic()
+    out.update(W, 0.0)
+    out.update(A, 0.1)
+    assert time.monotonic() - tic < 0.1
+    out.close()
+
+
+def test_esp32_alert_cuts_the_startup_pattern_short():
+    c = FakeEsp32()
+    out = Esp32Output(c)
+    tic = time.monotonic()
+    out.update(W, 0.0)
+    wait_until(lambda: "mild" in c.calls)
+    assert time.monotonic() - tic < 0.5  # the pattern alone lasts 3 s
+    assert c.calls == ["severe", "stop", "mild"]
+    out.close()
+
+
+def test_esp32_sends_each_level_change_once_in_order():
+    c = FakeEsp32()
+    out = Esp32Output(c)
+    for level in (W, W, A, A):
+        out.update(level, 0.0)
+    wait_until(lambda: not out._playing.is_set())
+    out.update(N, 1.0)
+    out.update(N, 1.1)
+    wait_until(lambda: len(c.calls) == 5)
+    assert c.calls == ["severe", "stop", "mild", "severe", "stop"]
+    out.close()
+    assert c.calls[-2:] == ["stop", "cleanup"]
+
+
+def test_esp32_stop_button_silences_until_escalation():
+    c = FakeEsp32()
+    out = Esp32Output(c)
+    out.update(W, 0.0)
+    wait_until(lambda: not out._playing.is_set())
+    c.stop_pressed = True
+    out.update(W, 0.1)  # silenced: nothing sent
+    out.update(A, 0.2)  # escalation is sent
+    wait_until(lambda: c.calls[-1] == "severe")
+    assert c.calls == ["severe", "stop", "mild", "severe"]
+    out.close()
