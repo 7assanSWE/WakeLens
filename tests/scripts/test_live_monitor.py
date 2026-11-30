@@ -57,7 +57,7 @@ def run(tmp_path, monkeypatch):
         reports_dir=str(tmp_path / "reports"), models_dir=str(tmp_path / "models")
     )
     config["landmarks"]["model_path"] = str(MODEL_PATH)
-    config["calibration"]["duration_s"] = 1
+    config["calibration"].update(duration_s=1, live_duration_s=1)
     config["deploy"]["switch"]["enabled"] = False  # one model is enough here
     config["windowing"].update(window_s=1, step_s=0.5)
     config["recording"].update(probe_frames=5)

@@ -154,11 +154,15 @@ class RealtimePipeline:
         model: WindowClassifier | ModelSwitch,
         alert: AlertController,
         fps: float,
+        calibrator: LiveCalibrator | None = None,
     ) -> RealtimePipeline:
-        """Build with the config's calibration, windowing and feature settings."""
+        """Build with the config's calibration, windowing and feature settings.
+
+        ``calibrator`` defaults to one from the ``calibration`` section.
+        """
         return cls(
             extractor=extractor,
-            calibrator=LiveCalibrator.from_config(config),
+            calibrator=calibrator or LiveCalibrator.from_config(config),
             model=model,
             alert=alert,
             fps=fps,

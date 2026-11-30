@@ -57,7 +57,7 @@ def setup(tmp_path, monkeypatch):
         reports_dir=str(tmp_path / "reports"), models_dir=str(tmp_path / "models")
     )
     config["landmarks"]["model_path"] = str(MODEL_PATH)
-    config["calibration"]["duration_s"] = 1
+    config["calibration"].update(duration_s=1, live_duration_s=1)
     config["windowing"].update(window_s=2, step_s=1)
     config["recording"].update(probe_frames=5, max_calibration_attempts=2)
     # The day/night switch runs the demo model for both routes.

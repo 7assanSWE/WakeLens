@@ -45,11 +45,17 @@ class LiveCalibrator:
         self.complete = False
 
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> LiveCalibrator:
-        """Build from the ``calibration`` config section."""
+    def from_config(
+        cls, config: dict[str, Any], *, live: bool = False
+    ) -> LiveCalibrator:
+        """Build from the ``calibration`` config section.
+
+        ``live=True`` uses ``live_duration_s`` (the detector on a driver)
+        instead of ``duration_s`` (recordings, whose protocol fixes it).
+        """
         section = require(config, "calibration")
         return cls(
-            duration_s=section["duration_s"],
+            duration_s=section["live_duration_s" if live else "duration_s"],
             min_valid_fraction=section["min_valid_fraction"],
             max_ear_rel_iqr=section["max_ear_rel_iqr"],
             min_ear_baseline=section["min_ear_baseline"],

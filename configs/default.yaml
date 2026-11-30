@@ -66,7 +66,8 @@ features:
   blink_max_s: 0.5 # PLACEHOLDER: closures longer than this are microsleeps, not blinks (Phase 2)
 
 calibration:
-  duration_s: 30
+  duration_s: 30 # recordings and dataset sessions (the protocol's calibration segment)
+  live_duration_s: 15 # live detection (run_device.py, live_monitor.py): look ahead this long
   min_valid_fraction: 0.8 # PLACEHOLDER: fraction of frames with a detected face (Phase 3)
   # EAR spread bound for a stable baseline, relative to the driver's median EAR
   # (IQR / median). 0.2 = the earlier absolute 0.05 at a typical EAR of 0.25, but

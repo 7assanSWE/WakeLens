@@ -111,3 +111,8 @@ def test_empty_window_raises():
 def test_from_config():
     cal = LiveCalibrator.from_config(load_config())
     assert cal.duration_ms == load_config()["calibration"]["duration_s"] * 1000
+
+
+def test_from_config_live_uses_the_shorter_live_duration():
+    cal = LiveCalibrator.from_config(load_config(), live=True)
+    assert cal.duration_ms == 15_000

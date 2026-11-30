@@ -9,7 +9,7 @@ rolling window -> model -> alert logic), and additionally:
   EAR (left / right / mean / normalized), PERCLOS, eye-closure time, MAR,
   yaw / pitch / roll, the last drowsiness score and the alert level.
 
-The first ``calibration.duration_s`` seconds calibrate on you: look straight
+The first ``calibration.live_duration_s`` seconds calibrate on you: look straight
 ahead with eyes open and keep still. Raw EAR, MAR and head pose show from the
 first frame; normalized EAR, PERCLOS, closure time and scores after
 calibration. Keys in the window: q = quit, c = recalibrate.
@@ -148,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
             model_name,
             args.model_source,
             fps,
-            require(config, "calibration.duration_s"),
+            require(config, "calibration.live_duration_s"),
         )
         with LandmarkExtractor.from_config(config) as extractor:
             pipeline = RealtimePipeline.from_config(
@@ -157,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
                 model=model,
                 alert=AlertController(AlertPolicy.from_config(config)),
                 fps=fps,
+                calibrator=LiveCalibrator.from_config(config, live=True),
             )
             start = clock()
             last_print: float | None = None
@@ -185,7 +186,9 @@ def main(argv: list[str] | None = None) -> int:
                             "eyes open, keep still",
                             ", ".join(c.rejection_reasons),
                         )
-                        pipeline.restart_calibration(LiveCalibrator.from_config(config))
+                        pipeline.restart_calibration(
+                            LiveCalibrator.from_config(config, live=True)
+                        )
                 if result.score is not None:
                     last_score = result.score
                 outputs.update(result.level, result.t_ms / 1000.0)
@@ -206,7 +209,9 @@ def main(argv: list[str] | None = None) -> int:
                         break
                     if key == "c" and result.phase != CALIBRATING:
                         logger.info("Recalibrating: look straight ahead, eyes open")
-                        pipeline.restart_calibration(LiveCalibrator.from_config(config))
+                        pipeline.restart_calibration(
+                            LiveCalibrator.from_config(config, live=True)
+                        )
     finally:
         outputs.close()
         release = getattr(camera, "release", None)

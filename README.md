@@ -24,7 +24,7 @@ PERCLOS, eye-closure time, MAR, yaw/pitch/roll, the drowsiness score and the ale
 Jetson). Keys: `q` quit, `c` recalibrate; `--print-every-s 1` prints less often, `--no-sound`
 mutes, `--camera 1` picks another camera.
 
-Look straight ahead with eyes open for the first 30 s (calibration), then use it normally: the
+Look straight ahead with eyes open for the first 15 s (calibration), then use it normally: the
 banner turns orange (mild, WARNING) when your eyes stay closed 0.8 s, and red (severe, ALARM) at
 2 s or when a second 0.8 s closure comes within 30 s. It stops once your eyes are open again.
 
@@ -245,7 +245,7 @@ brightness switch between the NTHU (day) and DROZY (night) models, run
 uv run python scripts/run_device.py
 ```
 
-1. **Calibration (first 30 s):** look straight ahead with eyes open and keep still. The banner says
+1. **Calibration (first 15 s, `calibration.live_duration_s`):** look straight ahead with eyes open and keep still. The banner says
    CALIBRATING; if it is rejected (face not found, moving, eyes not open) it retries automatically.
 2. **Running:** the alert follows two eye-closure rules:
    - **mild** (orange, WARNING): eyes closed 0.8 s;

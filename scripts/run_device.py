@@ -1,6 +1,6 @@
 """Run the drowsiness detector live on a camera (laptop webcam or Jetson).
 
-Calibrates on the driver for the first ``calibration.duration_s`` seconds
+Calibrates on the driver for the first ``calibration.live_duration_s`` seconds
 (look ahead, eyes open, keep still; rejected calibrations are retried), then
 scores a rolling ``windowing.window_s`` window every ``windowing.step_s``
 seconds with the Phase 10 exported model (only if its quantization check
@@ -190,13 +190,14 @@ def main(argv: list[str] | None = None) -> Path:
                 model=model,
                 alert=AlertController(AlertPolicy.from_config(config)),
                 fps=fps,
+                calibrator=LiveCalibrator.from_config(config, live=True),
             )
             log = run_live_session(
                 camera,
                 pipeline,
                 outputs,
                 clock=clock,
-                new_calibrator=lambda: LiveCalibrator.from_config(config),
+                new_calibrator=lambda: LiveCalibrator.from_config(config, live=True),
                 max_attempts=require(config, "recording.max_calibration_attempts"),
                 duration_s=args.duration_s,
                 stop_when=lambda _index: stop_requested["flag"],
