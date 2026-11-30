@@ -1,10 +1,10 @@
-"""Alert-level evaluation: replay window scores through the real alert logic.
+"""Alert-level evaluation: replay window scores as the model's own alerts.
 
-Window accuracy does not say how often a driver is disturbed by a false
-alarm or how long a drowsy driver waits for a warning. This module feeds
-each session's window scores, in time order, through the deployed
-:class:`~drowsiness.deploy.alert.AlertController` and counts what a driver
-would experience:
+Window accuracy does not say how often a driver would be disturbed by a
+false alarm or how long a drowsy driver would wait for a warning. This
+module feeds each session's window scores, in time order, through
+:class:`WindowAlertPolicy` (``evaluation.window_alert``) and counts what a
+driver would experience if the model raised the alerts:
 
 - **false alert episodes**: an alert (WARNING or above) that starts while
   the current window is labeled alert, per hour of alert-labeled time;
@@ -14,43 +14,69 @@ would experience:
 - **missed sessions**: sessions with drowsy-labeled windows and no alert
   during any of them.
 
-Only window scores are replayed: the per-frame eyes-closed alarm needs the
-raw frame stream and is evaluated by the device replay (``run_device.py
---replay``) instead. Unusable windows are skipped, as the device skips
-windows it cannot measure.
+The device itself alerts on eye closure only (``deploy.alert``); that
+needs the raw frame stream and is evaluated by the device replay
+(``run_device.py --replay``). Unusable windows are skipped, as the device
+skips windows it cannot measure.
 """
 
 from __future__ import annotations
 
-from dataclasses import replace
+import math
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from drowsiness.deploy.alert import AlertController, AlertLevel, AlertPolicy
-
 SESSION_KEYS: tuple[str, ...] = ("subject_id", "session_id")
 
 
+@dataclass(frozen=True)
+class WindowAlertPolicy:
+    """When window scores would raise and clear an alert (evaluation only).
+
+    A window is drowsy when its score reaches ``score_threshold``;
+    ``windows_to_warn`` drowsy windows in a row start an alert and
+    ``windows_to_clear`` non-drowsy windows in a row end it.
+    """
+
+    score_threshold: float = 0.5
+    windows_to_warn: int = 2
+    windows_to_clear: int = 2
+
+    def __post_init__(self) -> None:
+        """Validate the run lengths."""
+        if self.windows_to_warn < 1 or self.windows_to_clear < 1:
+            raise ValueError("windows_to_warn and windows_to_clear must be >= 1")
+
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> WindowAlertPolicy:
+        """Build from ``evaluation.window_alert``."""
+        return cls(**config["evaluation"]["window_alert"])
+
+
 def replay_session(
-    session: pd.DataFrame, policy: AlertPolicy, step_s: float
+    session: pd.DataFrame, policy: WindowAlertPolicy, step_s: float
 ) -> dict[str, Any]:
     """Replay one session's windows and summarize the alerts.
 
     Args:
         session: One session's windows: ``end_ms``, ``score``, ``label``
             (0/1/NA); unusable windows already removed.
-        policy: Alert policy; its ``score_threshold`` decides drowsy windows.
+        policy: Window alert policy; its ``score_threshold`` decides drowsy
+            windows.
         step_s: Window step, the time each scored window stands for.
 
     Returns:
         ``alert_episodes``, ``false_alert_episodes``, ``alert_hours``
         (alert-labeled time), ``drowsy_windows``, ``detected`` (None without
         drowsy windows), ``delay_s`` (None if not detected).
+
+    Raises:
+        ValueError: If a score is not finite.
     """
     session = session.sort_values("end_ms")
-    controller = AlertController(policy)
     labels = session["label"].to_numpy(dtype=np.float64, na_value=np.nan)
     times = session["end_ms"].to_numpy(dtype=np.float64) / 1000.0
     scores = session["score"].to_numpy(dtype=np.float64)
@@ -59,24 +85,31 @@ def replay_session(
     first_drowsy_t = times[labels == 1][0] if (labels == 1).any() else None
     alert_during_drowsy = False
     delay_s: float | None = None
-    previous = AlertLevel.NONE
+    active = False
+    drowsy_run = clear_run = 0
     for t, score, label in zip(times, scores, labels, strict=True):
-        level = controller.on_window(t, score)
-        started = previous == AlertLevel.NONE and level > AlertLevel.NONE
-        if started:
+        if not math.isfinite(score):
+            raise ValueError(f"Window score must be finite, got {score}")
+        if score >= policy.score_threshold:
+            drowsy_run, clear_run = drowsy_run + 1, 0
+        else:
+            drowsy_run, clear_run = 0, clear_run + 1
+        if not active and drowsy_run >= policy.windows_to_warn:
+            active = True
             episodes += 1
             if label == 0:
                 false_episodes += 1
-        if level > AlertLevel.NONE and label == 1:
+        elif active and clear_run >= policy.windows_to_clear:
+            active = False
+        if active and label == 1:
             alert_during_drowsy = True
         if (
             delay_s is None
             and first_drowsy_t is not None
             and t >= first_drowsy_t
-            and level > AlertLevel.NONE
+            and active
         ):
             delay_s = float(t - first_drowsy_t)
-        previous = level
 
     return {
         "windows": len(session),
@@ -91,7 +124,7 @@ def replay_session(
 
 def replay_predictions(
     predictions: pd.DataFrame,
-    policy: AlertPolicy,
+    policy: WindowAlertPolicy,
     step_s: float,
     *,
     threshold_column: str | None = "threshold",
@@ -103,7 +136,7 @@ def replay_predictions(
             ``end_ms``, ``score``, ``label`` and, if ``threshold_column`` is
             set, the per-row decision threshold (the session's fold's), which
             replaces ``policy.score_threshold``.
-        policy: Alert policy (``deploy.alert``).
+        policy: Window alert policy (``evaluation.window_alert``).
         step_s: Window step in seconds.
         threshold_column: Column holding the decision threshold, or None to
             keep the policy's.

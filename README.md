@@ -309,7 +309,7 @@ Reports go to `reports/<dataset>/cv/`:
 
 | File | Contents |
 | --- | --- |
-| `cv_summary.csv` | Per rung: accuracy, balanced accuracy, recall, specificity, macro-F1, ROC/PR-AUC, each with a subject-bootstrap 95% CI; false alerts per alert-hour, missed drowsy sessions and detection delay from replaying the real alert logic |
+| `cv_summary.csv` | Per rung: accuracy, balanced accuracy, recall, specificity, macro-F1, ROC/PR-AUC, each with a subject-bootstrap 95% CI; false alerts per alert-hour, missed drowsy sessions and detection delay from replaying the model's window scores as alerts |
 | `conditions_lighting.csv` | Day vs night with the 0.75 / 0.70 targets |
 | `conditions_glasses.csv`, `conditions_source.csv` | The same metrics per eyewear condition and per dataset |
 | `coverage.csv` | The share of windows that could be scored, by class and condition |
@@ -322,7 +322,9 @@ An accuracy spec counts as met only if the lower bound of its CI meets the targe
 The final models are refit on every CV subject. Export them as before:
 `run_export.py --dataset pooled_nthu_uta`, then
 `run_quantize_check.py --dataset pooled_nthu_uta --windows all`. Then set
-`deploy.alert.score_threshold` to the tuned threshold in `cv/final_model.json`.
+`evaluation.window_alert.score_threshold` to the tuned threshold in `cv/final_model.json`. The
+alert metrics above replay the model's own alerts; the device alerts on eye closure only
+(`deploy.alert`).
 
 **4. Experiments A–E** (`configs/experiments/`). Each experiment tests whether more data helps
 on people the model never saw. Every run adds a row to `reports/experiments/summary.csv`:

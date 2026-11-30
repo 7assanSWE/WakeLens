@@ -29,7 +29,6 @@ from typing import Any
 import pandas as pd
 
 from drowsiness.config import require
-from drowsiness.deploy.alert import AlertPolicy
 from drowsiness.evaluation.cv_report import (
     alert_metrics,
     choose_rung,
@@ -37,7 +36,7 @@ from drowsiness.evaluation.cv_report import (
     metrics_with_ci,
     rung_summary,
 )
-from drowsiness.evaluation.episodes import coverage
+from drowsiness.evaluation.episodes import WindowAlertPolicy, coverage
 from drowsiness.models.cv import CVResult, make_subject_folds, run_cv
 
 logger = logging.getLogger(__name__)
@@ -135,7 +134,7 @@ def cross_validate(
     result.predictions.to_parquet(out_dir / "cv_predictions.parquet", index=False)
     result.folds.to_csv(out_dir / "cv_folds.csv", index=False)
 
-    policy = AlertPolicy.from_config(config)
+    policy = WindowAlertPolicy.from_config(config)
     step_s = require(config, "windowing.step_s")
     summary = rung_summary(
         result.predictions, policy=policy, step_s=step_s, **summary_settings(config)
@@ -215,7 +214,7 @@ def holdout_report(
     (a holdout partition, or another dataset in a transfer test).
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    policy = AlertPolicy.from_config(config)
+    policy = WindowAlertPolicy.from_config(config)
     step_s = require(config, "windowing.step_s")
     _, alerts = alert_metrics(predictions, policy, step_s)
     overall = pd.DataFrame(

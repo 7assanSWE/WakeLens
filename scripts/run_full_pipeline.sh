@@ -253,7 +253,7 @@ sys.exit(f"failed: {failed}" if failed else 0)
 EOF
   threshold=$(uv run python -c "import json;print(round(json.load(open('reports/$ds/cv/final_model.json'))['threshold'],3))")
   sed -i "s/^    score_threshold: [0-9.]*/    score_threshold: $threshold/" configs/default.yaml
-  log "deploy.alert.score_threshold set to $threshold (tuned by cross-validation)"
+  log "evaluation.window_alert.score_threshold set to $threshold (tuned by cross-validation)"
 }
 
 stage_commit() {

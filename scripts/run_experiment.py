@@ -40,7 +40,6 @@ from drowsiness.datasets.pooling import (
     merge_folds,
     pool_windows,
 )
-from drowsiness.deploy.alert import AlertPolicy
 from drowsiness.evaluation.cv_report import rung_summary
 from drowsiness.evaluation.cv_run import (
     condition_columns,
@@ -48,6 +47,7 @@ from drowsiness.evaluation.cv_run import (
     holdout_report,
     summary_settings,
 )
+from drowsiness.evaluation.episodes import WindowAlertPolicy
 from drowsiness.models.cv import fit_final, predict_table, split_holdout
 
 logger = logging.getLogger("run_experiment")
@@ -220,7 +220,7 @@ def run_transfer(
     predictions.to_parquet(out_dir / "transfer_predictions.parquet", index=False)
     rung_summary(
         predictions,
-        policy=AlertPolicy.from_config(config),
+        policy=WindowAlertPolicy.from_config(config),
         step_s=require(config, "windowing.step_s"),
         **summary_settings(config),
     ).to_csv(out_dir / "transfer_summary.csv", index=False)

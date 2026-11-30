@@ -15,9 +15,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from drowsiness.deploy.alert import AlertPolicy
 from drowsiness.evaluation.bootstrap import subject_bootstrap
-from drowsiness.evaluation.episodes import replay_predictions, summarize_alerts
+from drowsiness.evaluation.episodes import (
+    WindowAlertPolicy,
+    replay_predictions,
+    summarize_alerts,
+)
 from drowsiness.evaluation.metrics import report_from_predictions
 
 
@@ -55,7 +58,7 @@ def metrics_with_ci(
 
 
 def alert_metrics(
-    predictions: pd.DataFrame, policy: AlertPolicy, step_s: float
+    predictions: pd.DataFrame, policy: WindowAlertPolicy, step_s: float
 ) -> tuple[pd.DataFrame, dict[str, float]]:
     """Replay every session; per-session rows and their totals."""
     sessions = replay_predictions(predictions, policy, step_s)
@@ -65,7 +68,7 @@ def alert_metrics(
 def rung_summary(
     predictions: pd.DataFrame,
     *,
-    policy: AlertPolicy,
+    policy: WindowAlertPolicy,
     step_s: float,
     n_boot: int,
     seed: int,

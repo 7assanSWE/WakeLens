@@ -168,7 +168,8 @@ def main(argv: list[str] | None = None) -> Path:
         json.dumps(final, indent=2, default=float) + "\n", encoding="utf-8"
     )
     logger.info(
-        "Deploy with deploy.alert.score_threshold: %.3f (rung %s); reports in %s",
+        "Tuned threshold %.3f (evaluation.window_alert.score_threshold; rung %s); "
+        "reports in %s",
         final["threshold"],
         final["rung"],
         out_dir,

@@ -182,6 +182,12 @@ evaluation:
   # An accuracy target only counts as met (scripts/spec_report.py) when held-out
   # people number at least this many and the CI's lower bound meets it too.
   min_subjects_for_claim: 10
+  # Alert metrics in cross-validation (drowsiness.evaluation.episodes): what the
+  # model's own alerts would be. The device alerts on eye closure (deploy.alert).
+  window_alert:
+    score_threshold: 0.5 # tuned by run_cv.py; run_full_pipeline.sh writes it here
+    windows_to_warn: 2 # drowsy windows in a row start an alert
+    windows_to_clear: 2 # non-drowsy windows in a row end it
 
 specs: # ICS specification limits checked by scripts/spec_report.py
   min_fps: 15 # Spec 1

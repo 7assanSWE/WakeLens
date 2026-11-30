@@ -3,22 +3,16 @@ import math
 import pandas as pd
 import pytest
 
-from drowsiness.deploy.alert import AlertPolicy
+from drowsiness.config import load_config
 from drowsiness.evaluation.episodes import (
+    WindowAlertPolicy,
     coverage,
     replay_predictions,
     replay_session,
     summarize_alerts,
 )
 
-POLICY = AlertPolicy(
-    score_threshold=0.5,
-    windows_to_warn=2,
-    windows_to_clear=2,
-    escalate_after_s=10,
-    eyes_closed_alarm_s=2.0,
-    alarm_min_s=3.0,
-)
+POLICY = WindowAlertPolicy(score_threshold=0.5, windows_to_warn=2, windows_to_clear=2)
 
 
 def session(scores, labels, subject="a", name="s", threshold=0.5):
@@ -95,3 +89,11 @@ def test_coverage_by_label_and_condition():
     by = coverage(windows, by="lighting").set_index(["lighting", "label"])
     assert by.loc[("night", "drowsy"), "coverage"] == 0.5
     assert by.loc[("day", "all"), "windows"] == 2
+
+
+def test_window_alert_policy_from_config_and_validation():
+    assert WindowAlertPolicy.from_config(load_config()) == WindowAlertPolicy()
+    with pytest.raises(ValueError, match="windows_to_warn"):
+        WindowAlertPolicy(windows_to_warn=0)
+    with pytest.raises(ValueError, match="finite"):
+        replay_session(session([math.nan], [0]), POLICY, 5.0)
