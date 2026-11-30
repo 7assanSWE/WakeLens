@@ -4,7 +4,7 @@ import pytest
 
 from drowsiness.config import load_config
 from drowsiness.embedded.export import ExportedModel, export_model, save_exported
-from drowsiness.models.base import MODEL_FEATURES, WindowClassifier
+from drowsiness.models.base import LEARNED_FEATURES, MODEL_FEATURES, WindowClassifier
 from drowsiness.models.baselines import (
     EarThresholdBaseline,
     HandTunedRule,
@@ -21,7 +21,7 @@ def data(n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray]:
     X["perclos"] = np.clip(0.05 + 0.3 * y + rng.normal(0, 0.1, n), 0, 1)
     X["max_closure_s"] = np.abs(rng.normal(0.5 + y, 0.5))
     X.loc[rng.random(n) < 0.15, "blink_rate"] = np.nan  # missing statistics
-    X.loc[rng.random(n) < 0.05, "yaw_var"] = np.nan
+    X.loc[rng.random(n) < 0.05, "mar_delta_max"] = np.nan
     return X, y
 
 
@@ -101,6 +101,17 @@ def test_export_kinds_and_file_contents(tmp_path):
         assert data_["left"].dtype == np.int64
 
 
+def test_export_records_the_features_each_model_reads(tmp_path):
+    lr = ExportedModel.load(
+        save_exported(fitted("logistic_regression"), tmp_path / "lr.npz", name="lr")
+    )
+    rule = ExportedModel.load(
+        save_exported(fitted("hand_rule"), tmp_path / "rule.npz", name="rule")
+    )
+    assert lr.meta["features"] == list(LEARNED_FEATURES)
+    assert rule.meta["features"] == list(MODEL_FEATURES)
+
+
 def test_exported_models_are_frozen_and_validated(tmp_path):
     exported = ExportedModel.load(
         save_exported(fitted("majority_class"), tmp_path / "m.npz", name="m")
@@ -111,6 +122,9 @@ def test_exported_models_are_frozen_and_validated(tmp_path):
         ExportedModel.load(tmp_path / "nope.npz")
     with pytest.raises(TypeError, match="export"):
         export_model(object())
+    meta = dict(exported.meta, features=["not_a_feature"])
+    with pytest.raises(ValueError, match="unknown features"):
+        ExportedModel(meta, exported.arrays)
 
 
 def test_single_window_predict(tmp_path):

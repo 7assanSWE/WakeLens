@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from sklearn.metrics import roc_auc_score
 
-from drowsiness.models.base import MODEL_FEATURES
+from drowsiness.models.base import HEAD_POSE_FEATURES, MODEL_FEATURES
 from drowsiness.models.classical import (
     MODEL_FACTORIES,
     logistic_regression,
@@ -72,6 +72,14 @@ def test_ignores_non_feature_columns():
     )
 
 
+@pytest.mark.parametrize("name", list(BUILDERS))
+def test_learned_models_ignore_head_pose(name):
+    X, y = separable(100, seed=6)
+    model = BUILDERS[name]().fit(X, y)
+    moved = X.assign(**{f: X[f] * 50 + 30 for f in HEAD_POSE_FEATURES})
+    np.testing.assert_array_equal(model.predict_scores(moved), model.predict_scores(X))
+
+
 def test_xgboost_balances_classes_from_training_labels():
     X, y = separable(200, seed=6)
     model = xgboost(n_estimators=5, max_depth=2, learning_rate=0.1, seed=SEED).fit(X, y)
@@ -91,7 +99,7 @@ def test_rejects_single_class_and_empty_feature():
     with pytest.raises(ValueError, match="both classes"):
         logistic_regression(C=1.0, seed=SEED).fit(X, np.zeros(50, int))
     with pytest.raises(ValueError, match="no values"):
-        logistic_regression(C=1.0, seed=SEED).fit(X.assign(pitch_var=np.nan), y)
+        logistic_regression(C=1.0, seed=SEED).fit(X.assign(blink_rate=np.nan), y)
 
 
 def test_unfitted_raises():

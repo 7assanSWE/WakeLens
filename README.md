@@ -25,8 +25,8 @@ Jetson). Keys: `q` quit, `c` recalibrate; `--print-every-s 1` prints less often,
 mutes, `--camera 1` picks another camera.
 
 Look straight ahead with eyes open for the first 30 s (calibration), then use it normally: the
-banner turns orange (WARNING) or red (ALARM) with beeps when you look drowsy or keep your eyes
-closed for 2 s.
+banner turns orange (WARNING) or red (ALARM) with beeps when you look drowsy, or at once when you
+keep your eyes closed for 0.8 s (WARNING) or 2 s (ALARM).
 
 | Download | Needed for | How |
 | --- | --- | --- |
@@ -153,6 +153,12 @@ not touched:
 | 2 | Hand-tuned rule: weighted EAR / PERCLOS / closure / yawn / nod indicators (`models.hand_rule`) |
 | 3–5 | Logistic regression, random forest, XGBoost, each grid-searched on validation (`models.<name>` grids, `models.selection_metric`) |
 
+The learned models (rungs 3–5) read only the eye and mouth statistics (`LEARNED_FEATURES` in
+`src/drowsiness/models/base.py`), not head pose. In NTHU-DDD the alert recordings are scripted with
+talking and looking around while drowsy drivers keep their head still, and the camera sits about
+24° to the side; with head pose, the model learned "still head = drowsy" and kept a still, attentive
+driver in front of a webcam in ALARM. The rule baselines still use head pitch for nodding.
+
 Outputs: `reports/<dataset>/baseline_comparison.csv` (one row per rung: accuracy, precision,
 recall, specificity, F1, FPR, FNR, ROC-AUC, PR-AUC, confusion counts, seed, split file),
 `reports/<dataset>/hparam_search.csv`, and fitted models in `data/models/<dataset>/`.
@@ -243,9 +249,16 @@ uv run python scripts/run_device.py
    CALIBRATING; if it is rejected (face not found, moving, eyes not open) it retries automatically.
 2. **Running:** every 5 s the last 30 s are scored by the best trained model
    (`--model logistic_regression` etc. to choose; `--dataset` picks which training run). The banner
-   turns orange (WARNING) after 2 drowsy windows in a row, red (ALARM) if it continues 10 s, and red
-   at once if your eyes stay closed 2 s. Beeps accompany alerts (`--no-sound` to mute). Thresholds:
+   turns orange (WARNING) after 2 drowsy windows in a row, red (ALARM) if it continues 10 s, and two
+   alerts react at once to a closed-eye event: orange if your eyes stay closed 0.8 s, red at 2 s. An
+   eye-closure alert stays on at least 3 s and clears once your eyes are open; window alerts clear
+   after 2 non-drowsy windows. Beeps accompany alerts (`--no-sound` to mute). Thresholds:
    `deploy.alert` in the config.
+
+   The 0.8 s value comes from `scripts/analyze_eye_closures.py --dataset nthu_ddd`
+   (`reports/nthu_ddd/eye_closure_thresholds.csv`): per closure threshold, how often it would fire
+   per hour of alert footage (false alarms) and of drowsy footage, for train+val and the test
+   subject separately.
 3. Press `q` to quit. Per-frame state and per-stage latency go to `reports/device/<timestamp>/`
    (`frames.csv`, `summary.json`).
 
@@ -305,7 +318,7 @@ uv run python scripts/run_train_nn.py --dataset nthu_ddd
 It adds a `temporal_cnn` row to `baseline_comparison.csv`, saves an INT8 numpy export (checked
 like the others) and writes `reports/<dataset>/model_decision.md`: the network is only promoted,
 and deployable, if it beats the best classical rung by `models.temporal_nn.promotion_margin`.
-On NTHU-DDD it was not promoted (validation ROC-AUC 0.860 vs 0.976).
+On NTHU-DDD it was not promoted (validation ROC-AUC 0.860 vs 0.979).
 
 **On the Jetson** — the device needs no PyTorch, scikit-learn model files or training data:
 

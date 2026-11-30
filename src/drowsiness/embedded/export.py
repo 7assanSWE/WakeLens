@@ -103,7 +103,7 @@ def _xgboost_arrays(model: XGBoostWindowClassifier) -> dict[str, np.ndarray]:
             f"Unsupported XGBoost objective {learner['objective']['name']}"
         )
     if learner.get("feature_names") and learner["feature_names"] != list(
-        MODEL_FEATURES
+        model.input_features
     ):
         raise ValueError("XGBoost model was trained on a different feature order")
     base_score = float(learner["learner_model_param"]["base_score"].strip("[]"))
@@ -192,7 +192,7 @@ def save_exported(
         "format_version": FORMAT_VERSION,
         "name": name,
         "kind": kind,
-        "features": list(MODEL_FEATURES),
+        "features": list(model.input_features),
         "dtype": dtype,
         "scalars": scalars,
     }
@@ -234,8 +234,9 @@ class ExportedModel(WindowClassifier):
         """Wrap loaded metadata and arrays (use :meth:`load`)."""
         if meta.get("format_version") != FORMAT_VERSION:
             raise ValueError(f"Unsupported export format {meta.get('format_version')}")
-        if meta["features"] != list(MODEL_FEATURES):
-            raise ValueError("Exported model expects a different feature order")
+        unknown = set(meta["features"]) - set(MODEL_FEATURES)
+        if unknown:
+            raise ValueError(f"Exported model uses unknown features: {sorted(unknown)}")
         self.meta, self.arrays = meta, arrays
         self.name = meta["name"]
 
@@ -269,7 +270,7 @@ class ExportedModel(WindowClassifier):
     def predict_scores(self, X: pd.DataFrame) -> np.ndarray:
         """Drowsiness score per row, computed with numpy only."""
         check_xy(X)
-        x = X[list(MODEL_FEATURES)].to_numpy(dtype=np.float64)
+        x = X[self.meta["features"]].to_numpy(dtype=np.float64)
         a, s, kind = self.arrays, self.meta["scalars"], self.meta["kind"]
         if kind == "constant":
             return np.full(len(x), s["value"])
