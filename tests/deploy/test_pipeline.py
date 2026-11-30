@@ -185,6 +185,24 @@ def test_long_eye_closure_raises_the_alarm_without_waiting_for_a_window():
     assert results[75].closure_s == pytest.approx(1.5)
 
 
+def test_given_frame_times_time_the_closure_in_real_seconds():
+    # Processed at 5 fps although the pipeline was built for 10 fps: with the
+    # frames' real times, the 1.5 s closure is still 1.5 s (frame 68, not 75).
+    pipeline = make_pipeline(session(100))
+    dummy = np.zeros((2, 2, 3), np.uint8)
+    results = [pipeline.process(dummy, i, t_ms=i * 200) for i in range(100)]
+    assert results[67].level < AlertLevel.ALARM
+    assert results[68].level == AlertLevel.ALARM
+    assert results[68].closure_s == pytest.approx(1.6)
+
+
+def test_frame_times_are_kept_strictly_increasing():
+    pipeline = make_pipeline(session(40))
+    dummy = np.zeros((2, 2, 3), np.uint8)
+    times = [pipeline.process(dummy, i, t_ms=t).t_ms for i, t in enumerate([5, 5, 4])]
+    assert times == [5, 6, 7]
+
+
 def test_rejected_calibration_waits_for_a_retry():
     frames = [None] * 40 + [
         face(i, 0.6) for i in range(40, 80)

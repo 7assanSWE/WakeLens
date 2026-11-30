@@ -223,3 +223,11 @@ def test_ir_simulation_keeps_brightness():
     ir = simulate_ir(frame)
     assert ir.shape == frame.shape and (ir == ir[..., :1]).all()
     assert frame_brightness(ir) == frame_brightness(frame)
+
+
+def test_real_time_sessions_time_frames_by_the_clock():
+    video = session(20)
+    timed = session(20, real_time=True)
+    assert [r["t_ms"] for r in video.rows[:3]] == [0, 100, 200]  # 10 fps
+    steps = np.diff([r["t_ms"] for r in timed.rows])
+    assert set(steps) == {20}  # two clock reads (0.01 s each) per frame

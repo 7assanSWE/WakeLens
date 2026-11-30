@@ -202,6 +202,7 @@ def main(argv: list[str] | None = None) -> Path:
                 stop_when=lambda _index: stop_requested["flag"],
                 show=None if args.no_preview else show_frame,
                 ir=args.ir,
+                real_time=not args.replay,
             )
     finally:
         outputs.close()

@@ -1,4 +1,5 @@
 import importlib.util
+import re
 
 import cv2
 import joblib
@@ -102,8 +103,10 @@ def test_prints_every_metric_from_calibration_to_scoring(run, capsys):
     running = [line for line in lines if " running " in line]
     assert running, "no line printed after calibration"
     last = running[-1]
-    # same face as calibration -> normalized EAR exactly 1
-    for label in ("norm 1.00", "PERCLOS 0.", "closed 0.0s", "MAR 0.", "yaw", "pitch"):
+    # same face as calibration -> normalized EAR 1 (landmark tracking, timed by
+    # the clock, can move it by 0.01)
+    assert re.search(r"norm (0\.99|1\.00|1\.01)", last)
+    for label in ("PERCLOS 0.", "closed 0.0s", "MAR 0.", "yaw", "pitch"):
         assert label in last, label
     assert "score 0.25 | NONE" in last  # the majority model's constant score
 

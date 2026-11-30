@@ -10,10 +10,13 @@ With a :class:`ModelSwitch`, the window's mean frame brightness picks the day
 or the night model.
 
 Time is video time, ``frame_timestamp_ms(frame_index, fps)``, as in the
-offline pipeline, so a live session reproduces the offline windows exactly.
-One deliberate difference: offline, a missing-face gap is held only if the
-whole gap is short (it can see the gap's end); live, the last reading is
-held for the first ``max_gap_frames`` frames of any gap, then dropped.
+offline pipeline, so a replay reproduces the offline windows exactly. A live
+camera passes wall-clock time instead (``process(..., t_ms=...)``), so eye
+closures and alerts are timed in real seconds even when frames are processed
+more slowly than the camera delivers them. One deliberate difference from
+offline: there a missing-face gap is held only if the whole gap is short (it
+can see the gap's end); live, the last reading is held for the first
+``max_gap_frames / fps`` seconds of any gap, then dropped.
 """
 
 from __future__ import annotations
@@ -129,7 +132,6 @@ class RealtimePipeline:
             raise ValueError("Window must span >= 2 frames and step >= 1 frame")
         self.closed_threshold = closed_threshold
         self.max_blink_s = max_blink_s
-        self.max_gap_frames = max_gap_frames
 
         self.phase = CALIBRATING
         self.calibration: CalibrationResult | None = None
@@ -137,7 +139,10 @@ class RealtimePipeline:
         self._buffer: deque[dict[str, Any]] = deque(maxlen=self.window_frames)
         self._running_frames = 0
         self._last: dict[str, float] | None = None
-        self._gap = 0
+        self._last_face_ms = 0
+        self._last_t_ms: int | None = None
+        # Half a frame of slack: video timestamps are rounded to whole ms.
+        self.max_gap_ms = (max_gap_frames + 0.5) * 1000.0 / fps
         self._closure_start_ms: float | None = None
 
     @classmethod
@@ -174,21 +179,34 @@ class RealtimePipeline:
         self.phase = CALIBRATING
 
     def _features(
-        self, landmarks: FrameLandmarks | None
+        self, landmarks: FrameLandmarks | None, t_ms: int
     ) -> tuple[dict[str, float], bool, bool]:
         """Geometry for this frame with the live gap policy: (values, face, held)."""
         if landmarks is not None:
             values = frame_features(landmarks)
-            self._last, self._gap = values, 0
+            self._last, self._last_face_ms = values, t_ms
             return values, True, False
-        self._gap += 1
-        if self._last is not None and self._gap <= self.max_gap_frames:
+        if self._last is not None and t_ms - self._last_face_ms <= self.max_gap_ms:
             return self._last, False, True
         return dict(_NAN_FEATURES), False, False
 
-    def process(self, frame: np.ndarray, frame_index: int) -> FrameResult:
-        """Run one frame through every stage."""
-        t_ms = frame_timestamp_ms(frame_index, self.fps)
+    def process(
+        self, frame: np.ndarray, frame_index: int, t_ms: int | None = None
+    ) -> FrameResult:
+        """Run one frame through every stage.
+
+        Args:
+            frame: BGR image.
+            frame_index: Index since the pipeline started.
+            t_ms: The frame's time; None = video time from ``frame_index``
+                and ``fps``. Raised to 1 ms past the previous frame if needed,
+                since landmark tracking needs strictly increasing times.
+        """
+        if t_ms is None:
+            t_ms = frame_timestamp_ms(frame_index, self.fps)
+        if self._last_t_ms is not None and t_ms <= self._last_t_ms:
+            t_ms = self._last_t_ms + 1
+        self._last_t_ms = t_ms
         tic = time.perf_counter()
         landmarks = self.extractor.extract_frame(frame, t_ms, frame_index)
         latency = {"landmarks": (time.perf_counter() - tic) * 1000}
@@ -224,7 +242,7 @@ class RealtimePipeline:
         result.baseline = self.calibration
 
         tic = time.perf_counter()
-        values, face, held = self._features(landmarks)
+        values, face, held = self._features(landmarks, t_ms)
         ear_norm = values["ear"] / self.calibration.ear_baseline
         if math.isnan(ear_norm):
             closure_s, self._closure_start_ms = math.nan, None

@@ -166,7 +166,10 @@ def main(argv: list[str] | None = None) -> int:
                 if not ok:
                     logger.info("Camera returned no frame; stopping")
                     break
-                result = pipeline.process(frame, frames)
+                now = clock()
+                # A live camera is timed by the clock; a replay by its fps.
+                t_ms = None if args.replay else round((now - start) * 1000)
+                result = pipeline.process(frame, frames, t_ms)
                 frames += 1
                 if result.calibration is not None:
                     c = result.calibration
@@ -188,7 +191,6 @@ def main(argv: list[str] | None = None) -> int:
                 outputs.update(result.level, result.t_ms / 1000.0)
 
                 line = format_metrics(result, last_score)
-                now = clock()
                 if last_print is None or now - last_print >= args.print_every_s:
                     print(line, flush=True)
                     last_print = now

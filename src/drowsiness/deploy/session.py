@@ -151,6 +151,7 @@ def run_live_session(
     annotate: Callable[[int], dict[str, Any]] | None = None,
     prompt: Callable[[int], str | None] | None = None,
     ir: bool = False,
+    real_time: bool = False,
 ) -> SessionLog:
     """Run the camera through the pipeline until a stop condition.
 
@@ -173,6 +174,9 @@ def run_live_session(
         prompt: Instruction line shown above the status for a frame.
         ir: Start with IR simulation on (:func:`simulate_ir` on every frame);
             the ``i`` key in the preview toggles it.
+        real_time: Time frames by ``clock`` (a live camera) instead of by
+            frame index and fps (a replay), so alert durations are real
+            seconds even if frames are processed more slowly than captured.
     """
     log = SessionLog()
     start = clock()
@@ -199,7 +203,8 @@ def run_live_session(
             break
         if ir:
             frame = simulate_ir(frame)
-        result = pipeline.process(frame, index)
+        t_ms = round((tic - start) * 1000) if real_time else None
+        result = pipeline.process(frame, index, t_ms)
         if result.calibration is not None:
             log.calibrations.append(result.calibration.to_dict())
             if not result.calibration.is_acceptable:
