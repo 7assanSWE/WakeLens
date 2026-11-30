@@ -1,6 +1,6 @@
 """Eye-closure episodes and how often they reach an alert threshold.
 
-Used to choose ``deploy.alert.eyes_closed_warning_s`` from data: a closure
+Used to choose ``deploy.alert.mild_closure_s`` from data: a closure
 length that alert drivers seldom reach (few false alarms per hour) but drowsy
 drivers do. Closures follow the live pipeline's rule - a frame is closed when
 ``ear_norm < closed_threshold`` - and an episode's duration is the largest
@@ -56,8 +56,8 @@ def threshold_table(
     """Would-be alerts per hour of alert and of drowsy footage, per threshold.
 
     Every episode reaching a threshold counts as one alert. The live alert
-    stays on for ``alarm_min_s`` and ignores closures meanwhile, so these
-    counts are an upper bound.
+    stays on for at least ``min_alert_s``, which can merge close episodes, so
+    these counts are an upper bound.
 
     Args:
         episodes: Episodes with ``duration_s`` and ``label`` (0 alert,

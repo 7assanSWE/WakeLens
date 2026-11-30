@@ -25,8 +25,8 @@ Jetson). Keys: `q` quit, `c` recalibrate; `--print-every-s 1` prints less often,
 mutes, `--camera 1` picks another camera.
 
 Look straight ahead with eyes open for the first 30 s (calibration), then use it normally: the
-banner turns orange (WARNING) or red (ALARM) with beeps when you look drowsy, or at once when you
-keep your eyes closed for 0.8 s (WARNING) or 2 s (ALARM).
+banner turns orange (mild, WARNING) when your eyes stay closed 0.8 s, and red (severe, ALARM) at
+2 s or when a second 0.8 s closure comes within 30 s. It stops once your eyes are open again.
 
 | Download | Needed for | How |
 | --- | --- | --- |
@@ -247,13 +247,15 @@ uv run python scripts/run_device.py
 
 1. **Calibration (first 30 s):** look straight ahead with eyes open and keep still. The banner says
    CALIBRATING; if it is rejected (face not found, moving, eyes not open) it retries automatically.
-2. **Running:** every 5 s the last 30 s are scored by the best trained model
-   (`--model logistic_regression` etc. to choose; `--dataset` picks which training run). The banner
-   turns orange (WARNING) after 2 drowsy windows in a row, red (ALARM) if it continues 10 s, and two
-   alerts react at once to a closed-eye event: orange if your eyes stay closed 0.8 s, red at 2 s. An
-   eye-closure alert stays on at least 3 s and clears once your eyes are open; window alerts clear
-   after 2 non-drowsy windows. Beeps accompany alerts (`--no-sound` to mute). Thresholds:
-   `deploy.alert` in the config.
+2. **Running:** the alert follows two eye-closure rules:
+   - **mild** (orange, WARNING): eyes closed 0.8 s;
+   - **severe** (red, ALARM): eyes closed 2 s, or a second mild closure within 30 s of the last one;
+   - **stop**: eyes open for 0.3 s (an alert stays on at least 1 s so it is noticed).
+
+   Beeps accompany alerts (`--no-sound` to mute). Thresholds: `deploy.alert` in the config. Every
+   5 s the last 30 s are also scored by the best trained model (`--model logistic_regression` etc.
+   to choose; `--dataset` picks which training run); the score is shown and logged but does not
+   raise alerts, because it stays high for the whole 30 s window after the eyes reopen.
 
    The 0.8 s value comes from `scripts/analyze_eye_closures.py --dataset nthu_ddd`
    (`reports/nthu_ddd/eye_closure_thresholds.csv`): per closure threshold, how often it would fire

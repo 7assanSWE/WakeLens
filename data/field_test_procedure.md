@@ -34,7 +34,7 @@ uv run python scripts/run_device.py --duration-s 900 --tag device_check --condit
 ```
 
 During the run, hold your eyes closed for 3 s at least twice: the banner (and GPIO alarm pin)
-must turn red within `deploy.alert.eyes_closed_alarm_s` (2 s). Note in the lab log whether it did.
+must turn red within `deploy.alert.severe_closure_s` (2 s). Note in the lab log whether it did.
 
 ## 2. Fresh-subject test
 
