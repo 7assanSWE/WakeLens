@@ -79,3 +79,25 @@ def test_constant_scores_have_chance_roc_auc():
 def test_invalid_input_raises(y_true, y_score, match):
     with pytest.raises(ValueError, match=match):
         full_report(y_true, y_score)
+
+
+def test_balanced_accuracy_and_macro_f1_hand_checked():
+    r = full_report(Y_TRUE, Y_SCORE, threshold=0.5)
+    assert r["balanced_accuracy"] == pytest.approx((3 / 4 + 5 / 6) / 2)
+    f1_alert = 2 * 5 / (2 * 5 + 1 + 1)
+    assert r["macro_f1"] == pytest.approx((6 / 8 + f1_alert) / 2)
+
+
+def test_balanced_accuracy_undefined_with_one_class():
+    r = full_report(np.zeros(4, dtype=int), np.array([0.1, 0.2, 0.7, 0.9]))
+    assert math.isnan(r["balanced_accuracy"])
+
+
+def test_report_from_predictions_uses_given_decisions():
+    from drowsiness.evaluation.metrics import report_from_predictions
+
+    # Every row predicted alert, whatever its score.
+    r = report_from_predictions(Y_TRUE, Y_SCORE, np.zeros(10, dtype=int))
+    assert (r["tp"], r["tn"]) == (0, 6)
+    assert r["roc_auc"] == pytest.approx(full_report(Y_TRUE, Y_SCORE)["roc_auc"])
+    assert "threshold" not in r

@@ -1,0 +1,6 @@
+# Run D (transfer, first direction): train on all NTHU-video CV subjects,
+# test once on every UTA-RLDD subject. Run before pooling.
+name: D_transfer_nthu_to_uta
+description: Train NTHU videos, test UTA-RLDD
+train: [nthu_video]
+test: [uta_rldd]

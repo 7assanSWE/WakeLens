@@ -1,0 +1,10 @@
+# Run D: NTHU videos + UTA-RLDD pooled, every source then every subject
+# weighted equally so neither dataset dominates. Per-source results are in
+# conditions_source.csv.
+# Question: does pooling improve transfer without degrading a source?
+name: D_pooled
+description: NTHU videos + UTA-RLDD pooled, source- and subject-balanced
+train: [nthu_video, uta_rldd]
+test: [nthu_video, uta_rldd]
+config_overrides:
+  cv: { weighting: source_subject }

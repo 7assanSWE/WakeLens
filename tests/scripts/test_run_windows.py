@@ -220,3 +220,27 @@ def test_reference_calibration_searches_the_most_stable_window(dataset, tmp_path
     assert (alert["start_ms"] // 1000).tolist() == [0, 5, 50, 55, 60]
     yawning = table[(table.subject_id == "s04") & (table.session_id == "yawning")]
     assert len(yawning) == 7  # windowed from 0 s
+
+
+def test_dataset_can_fix_the_enrollment_slice(dataset, tmp_path):
+    # Same noisy-then-steady reference as above, but the dataset disables the
+    # search (as UTA-RLDD does): the first 30 s are used, and rejected.
+    noisy_then_steady = np.concatenate([np.tile([0.2, 0.4], 150), np.full(400, 0.3)])
+    write_session(dataset["root"], "s04", "alert", 70, ear=noisy_then_steady)
+    with dataset["sessions"].open("a", encoding="utf-8") as f:
+        f.write("s04,alert,day\n")
+    calibration = tmp_path / "calibration.csv"
+    calibration.write_text(
+        "subject_id,session_id,calibration_session_id\ns04,alert,alert\n",
+        encoding="utf-8",
+    )
+    config = yaml.safe_load(dataset["config"].read_text(encoding="utf-8"))
+    config["datasets"]["demo"] = {"calibration_search_step_s": None}
+    dataset["config"].write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    out = run(dataset, "--calibration", str(calibration))
+    meta = json.loads(out.with_name("windows.meta.json").read_text(encoding="utf-8"))
+
+    assert meta["sessions"]["s04/alert"]["calibration_start_s"] == 0.0
+    assert not meta["sessions"]["s04/alert"]["calibration"]["is_acceptable"]
+    assert "s04/alert" in meta["skipped_sessions"]

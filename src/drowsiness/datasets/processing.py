@@ -5,9 +5,9 @@ One place defines the on-disk outputs of a session:
 - ``<session>.parquet`` + ``<session>.meta.json`` (landmarks, extraction stats)
 - ``<session>.features.parquet`` + ``<session>.features.meta.json``
 
-:func:`process_sequence` runs both steps for an image-sequence or video
-session and is importable by worker processes for parallel dataset
-processing.
+:func:`process_sequence` (image-sequence session) and :func:`process_video`
+(video session) run both steps and are importable by worker processes for
+parallel dataset processing.
 """
 
 from __future__ import annotations
@@ -112,25 +112,60 @@ class SequenceJob:
     fps: float
     out_path: Path
     config: dict[str, Any]
-    video_path: str | None = None
+
+
+@dataclass(frozen=True)
+class VideoJob:
+    """Everything a worker needs to process one video session.
+
+    ``fps`` overrides the container's frame rate when set; ``max_frames``
+    stops early (pilot runs).
+    """
+
+    dataset: str
+    subject_id: str
+    session_id: str
+    video_path: str
+    fps: float | None
+    out_path: Path
+    config: dict[str, Any]
+    max_frames: int | None = None
 
 
 def process_sequence(job: SequenceJob) -> dict[str, Any]:
     """Extract landmarks and features for one session; return a summary row."""
-    warn = require(job.config, "landmarks.warn_failure_rate")
     with LandmarkExtractor.from_config(job.config) as extractor:
-        if job.video_path is not None:
-            table, stats = extract_video(
-                job.video_path, extractor, fps=job.fps, warn_failure_rate=warn
-            )
-        else:
-            table, stats = extract_image_sequence(
-                job.frame_paths,
-                extractor,
-                fps=job.fps,
-                source=f"{job.subject_id}/{job.session_id}",
-                warn_failure_rate=warn,
-            )
+        table, stats = extract_image_sequence(
+            job.frame_paths,
+            extractor,
+            fps=job.fps,
+            source=f"{job.subject_id}/{job.session_id}",
+            warn_failure_rate=require(job.config, "landmarks.warn_failure_rate"),
+        )
+    return _save_session(job, table, stats)
+
+
+def process_video(job: VideoJob) -> dict[str, Any]:
+    """Extract landmarks and features for one video; return a summary row."""
+    with LandmarkExtractor.from_config(job.config) as extractor:
+        table, stats = extract_video(
+            job.video_path,
+            extractor,
+            fps=job.fps,
+            warn_failure_rate=require(job.config, "landmarks.warn_failure_rate"),
+            max_frames=job.max_frames,
+        )
+    return _save_session(job, table, stats)
+
+
+def process_job(job: SequenceJob | VideoJob) -> dict[str, Any]:
+    """Process one session of either kind (picklable for worker processes)."""
+    return process_video(job) if isinstance(job, VideoJob) else process_sequence(job)
+
+
+def _save_session(
+    job: SequenceJob | VideoJob, table: pd.DataFrame, stats: ExtractionStats
+) -> dict[str, Any]:
     save_landmarks(
         table,
         stats,
@@ -145,6 +180,7 @@ def process_sequence(job: SequenceJob) -> dict[str, Any]:
         "subject_id": job.subject_id,
         "session_id": job.session_id,
         "frames": stats.decoded_frames,
+        "fps": stats.fps,
         "failure_rate": stats.failure_rate,
         "longest_gap_frames": report.longest_gap_frames,
         "low_confidence": report.low_confidence,

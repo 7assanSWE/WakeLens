@@ -1,0 +1,8 @@
+# Run B: original NTHU-DDD videos (real 30/15 fps timing, day and night).
+# Model selection on the training subjects only; the official evaluation
+# subjects (partition=eval) are the final holdout.
+# Question: does broader same-source coverage help on unseen subjects?
+name: B_nthu_video
+description: Original NTHU-DDD training subjects, CV + official eval holdout
+train: [nthu_video]
+test: [nthu_video]

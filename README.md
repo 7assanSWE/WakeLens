@@ -237,6 +237,110 @@ Findings: `reports/combined/combined_evaluation.md`. To compare that general mod
 brightness switch between the NTHU (day) and DROZY (night) models, run
 `uv run python scripts/run_eval_switch.py`; findings in `reports/combined/day_night_approaches.md`.
 
+### UTA-RLDD + original NTHU-DDD videos: retraining and measuring accuracy
+
+The four-subject Kaggle subset cannot support the accuracy specifications: the reported 0.88
+day accuracy rests on one test person, and night accuracy (Spec 5) cannot be measured at all.
+This pipeline adds independent people and real night footage, and measures accuracy with
+subject-grouped cross-validation and confidence intervals. **No accuracy figure exists for it
+until you run it on the data**; the commands below have only been exercised on synthetic data
+and tiny generated videos.
+
+| Dataset key | What | Get it |
+| --- | --- | --- |
+| `uta_rldd` | UTA-RLDD: 60 people, natural fatigue, ~30 h, 5 official subject folds (111 GB) | [official site](https://sites.google.com/view/utarldd/home); unzip `Fold*_part*` into `data/raw/uta-rldd/videos/` |
+| `nthu_video` | Original NTHU-DDD videos: day 30 fps and night 15 fps, glasses, per-frame labels | NTHU CV Lab license; place `<subject>/<scenario>/<behavior>.avi` (+ `*_drowsiness.txt`) under `data/raw/nthu-ddd-video/videos/` |
+| `pooled_nthu_uta` | Both, pooled by `pool_windows.py` | - |
+
+Subject IDs are dataset-qualified (`uta-01`, `nthuv-001`), and the Kaggle subset is never pooled
+with the original videos, because they hold the same people. Each prepare script also writes a
+`manifest.json` with the source, the license note and the file inventory (`--checksums` adds SHA-256). Never
+commit or publish frames: only some UTA participants allowed their faces to be shown.
+
+**On a server, one script does everything below**: `scripts/run_full_pipeline.sh`. The
+dataset links, the Kaggle mirror fallback and the push target are at the top of the script.
+It covers setup, download, prepare, extract, windows, train, experiments, export (including the
+tuned threshold), and commit and push. Run it inside `tmux`:
+
+```bash
+bash scripts/run_full_pipeline.sh pilot   # optional: 3 subjects, 5 minutes each, to check first
+bash scripts/run_full_pipeline.sh         # every stage; or name stages, e.g. "train experiments"
+```
+
+NTHU-DDD videos are only available under license, so the script cannot download them. Copy them
+in by hand; without them it trains on UTA-RLDD alone. The steps the script runs are:
+
+**1. Pilot first** (a few subjects, the first 5 minutes of each video). Check landmark coverage
+(`extraction_summary.csv`), the frame rates and the labels before spending hours on the full run:
+
+```bash
+uv run python scripts/prepare_uta_rldd.py --subjects 01 02 13
+uv run python scripts/extract_dataset.py --dataset uta_rldd --max-seconds 300 --workers 4
+uv run python scripts/run_windows.py --dataset uta_rldd
+```
+
+**2. Full run** (re-prepare with `--overwrite` and extract without `--max-seconds`; extraction
+resumes after interruptions):
+
+```bash
+uv run python scripts/prepare_uta_rldd.py --overwrite
+uv run python scripts/prepare_nthu_video.py
+uv run python scripts/extract_dataset.py --dataset uta_rldd --workers 6
+uv run python scripts/extract_dataset.py --dataset nthu_video --workers 6
+uv run python scripts/run_windows.py --dataset uta_rldd
+uv run python scripts/run_windows.py --dataset nthu_video
+uv run python scripts/pool_windows.py --name pooled_nthu_uta
+```
+
+**3. Cross-validated training and evaluation** (`run_cv.py`, configured in the `cv` section).
+This replaces run_train.py's one-subject validation:
+
+```bash
+uv run python scripts/run_cv.py --dataset pooled_nthu_uta
+uv run python scripts/spec_report.py --dataset pooled_nthu_uta
+```
+
+- **Outer folds** group by subject, using UTA's official folds when they are available.
+- **Holdout.** The official NTHU evaluation subjects (`partition=eval`) are held out and scored once at the end.
+- **Inside each fold**, the hyperparameters and the decision threshold are chosen by inner CV on that fold's training subjects only.
+- **Training weights.** Each subject (or each source, then each subject within it) gets equal total weight, so long recordings and large datasets do not dominate.
+
+Reports go to `reports/<dataset>/cv/`:
+
+| File | Contents |
+| --- | --- |
+| `cv_summary.csv` | Per rung: accuracy, balanced accuracy, recall, specificity, macro-F1, ROC/PR-AUC, each with a subject-bootstrap 95% CI; false alerts per alert-hour, missed drowsy sessions and detection delay from replaying the real alert logic |
+| `conditions_lighting.csv` | Day vs night with the 0.75 / 0.70 targets |
+| `conditions_glasses.csv`, `conditions_source.csv` | The same metrics per eyewear condition and per dataset |
+| `coverage.csv` | The share of windows that could be scored, by class and condition |
+| `holdout_*.csv` | Results on the held-out subjects |
+| `spec_compliance.md` | PASS / FAIL / INSUFFICIENT EVIDENCE / NOT MEASURED for Specs 1, 2, 5, 6 and 7 |
+
+An accuracy spec counts as met only if the lower bound of its CI meets the target and at least
+`evaluation.min_subjects_for_claim` people were measured.
+
+The final models are refit on every CV subject. Export them as before:
+`run_export.py --dataset pooled_nthu_uta`, then
+`run_quantize_check.py --dataset pooled_nthu_uta --windows all`. Then set
+`deploy.alert.score_threshold` to the tuned threshold in `cv/final_model.json`.
+
+**4. Experiments A–E** (`configs/experiments/`). Each experiment tests whether more data helps
+on people the model never saw. Every run adds a row to `reports/experiments/summary.csv`:
+
+```bash
+uv run python scripts/run_experiment.py configs/experiments/A_baseline_audited.yaml  # Kaggle subset, CV
+uv run python scripts/run_experiment.py configs/experiments/B_nthu_video.yaml
+uv run python scripts/run_experiment.py configs/experiments/C_uta_rldd.yaml
+uv run python scripts/run_experiment.py configs/experiments/D_transfer_nthu_to_uta.yaml
+uv run python scripts/run_experiment.py configs/experiments/D_transfer_uta_to_nthu.yaml
+uv run python scripts/run_experiment.py configs/experiments/D_pooled.yaml
+uv run python scripts/spec_report.py --experiment D_pooled
+```
+
+Adopt a larger training set only if it improves new-driver results without raising false alerts or
+lowering coverage. Confirm the final model on deployment-camera recordings of people who were never
+used for training (run E adds a local training cohort; keep the test drivers out of it).
+
 ### Device, export and testing
 
 **On your laptop camera** (Phase 11 pipeline; the same script runs on a Jetson):

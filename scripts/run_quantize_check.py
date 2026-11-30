@@ -10,8 +10,13 @@ models checked elsewhere (temporal_cnn, by run_train_nn.py) are kept. A model wh
 metrics drop by more than ``embedded.max_metric_drop`` fails, and
 run_device.py refuses to deploy it.
 
+Datasets trained by run_cv.py have no validation split: pass ``--windows all``
+to compare on every usable labeled window instead (an export-parity check
+measures numerical agreement with the original model, not generalization).
+
 Usage:
-    python scripts/run_quantize_check.py [--dataset nthu_ddd] [--config PATH]
+    python scripts/run_quantize_check.py [--dataset nthu_ddd] [--windows val|all]
+        [--config PATH]
 """
 
 from __future__ import annotations
@@ -41,6 +46,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dataset", default="nthu_ddd", help="Dataset name")
+    parser.add_argument(
+        "--windows",
+        choices=("val", "all"),
+        default="val",
+        help="Compare on the validation split, or on every usable labeled window",
+    )
     parser.add_argument("--config", type=Path, help="Config YAML")
     return parser.parse_args(argv)
 
@@ -63,10 +74,12 @@ def main(argv: list[str] | None = None) -> Path:
         / args.dataset
         / "windows.parquet"
     )
-    windows = assign_splits(
-        pd.read_parquet(windows_path), load_split(split_path(config, args.dataset))
-    )
-    val = trainable_windows(windows, "val")
+    windows = pd.read_parquet(windows_path)
+    if args.windows == "all":
+        val = windows[windows["usable"].astype(bool) & windows["label"].notna()]
+    else:
+        windows = assign_splits(windows, load_split(split_path(config, args.dataset)))
+        val = trainable_windows(windows, "val")
     X, y = val[list(MODEL_FEATURES)], val["label"].astype(int).to_numpy()
 
     rows = []

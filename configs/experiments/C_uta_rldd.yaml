@@ -1,0 +1,7 @@
+# Run C: UTA-RLDD, natural fatigue, official 5 subject folds.
+# Binary policy: level 0 -> alert, 10 -> drowsy, 5 (low vigilance) unlabeled.
+# Question: how well does natural-fatigue training generalize to new people?
+name: C_uta_rldd
+description: UTA-RLDD over its official subject folds
+train: [uta_rldd]
+test: [uta_rldd]

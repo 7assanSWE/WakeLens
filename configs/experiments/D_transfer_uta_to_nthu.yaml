@@ -1,0 +1,6 @@
+# Run D (transfer, reverse direction): train on UTA-RLDD, test once on the
+# NTHU-video subjects (day and night reported separately: Spec 6 / Spec 5).
+name: D_transfer_uta_to_nthu
+description: Train UTA-RLDD, test NTHU videos
+train: [uta_rldd]
+test: [nthu_video]

@@ -43,12 +43,18 @@ class SklearnWindowClassifier(WindowClassifier):
     def _features(self, X: pd.DataFrame) -> pd.DataFrame:
         return X[list(self.input_features)].astype(np.float64)
 
-    def fit(self, X: pd.DataFrame, y: np.ndarray) -> Self:
-        """Fit on the model features.
+    def fit(
+        self,
+        X: pd.DataFrame,
+        y: np.ndarray,
+        sample_weight: np.ndarray | None = None,
+    ) -> Self:
+        """Fit on the model features, optionally weighting each row.
 
         Raises:
-            ValueError: If only one class is present or a feature has no
-                non-missing value in the training data.
+            ValueError: If only one class is present, a feature has no
+                non-missing value in the training data, or the weights do
+                not match the rows.
         """
         y = check_xy(X, y)
         if len(np.unique(y)) < 2:
@@ -58,7 +64,22 @@ class SklearnWindowClassifier(WindowClassifier):
         if empty:
             raise ValueError(f"Features with no values in training data: {empty}")
         self._prepare(y)
-        self.estimator.fit(features, y)
+        fit_params = {}
+        if sample_weight is not None:
+            sample_weight = np.asarray(sample_weight, dtype=np.float64)
+            if sample_weight.shape != y.shape:
+                raise ValueError(
+                    f"sample_weight shape {sample_weight.shape} does not match "
+                    f"{y.shape} labels"
+                )
+            # A pipeline routes the weights to its final estimator by name.
+            key = (
+                f"{self.estimator.steps[-1][0]}__sample_weight"
+                if isinstance(self.estimator, Pipeline)
+                else "sample_weight"
+            )
+            fit_params[key] = sample_weight
+        self.estimator.fit(features, y, **fit_params)
         self._fitted = True
         return self
 
